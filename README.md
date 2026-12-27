@@ -36,6 +36,7 @@ bambuddy = {
 | `services.bambuddy.uid` / `gid` | `1000` / `100` | Host uid/gid files are written as |
 | `services.bambuddy.domain` | `bambuddy.ecemaker.space` | Caddy vhost (`null` disables) |
 | `services.bambuddy.slicerApi.{enable,image,port}` | `true`, `ghcr.io/maziggy/orca-slicer-api:bambuddy-1.4.1`, `3003` | OrcaSlicer sidecar for server-side slicing (127.0.0.1 only) |
+| `services.bambuddy.bambuStudioApi.{enable,image,port}` | `true`, `ghcr.io/maziggy/bambu-studio-api:bambuddy-1.4.1`, `3001` | Bambu Studio sidecar for server-side slicing (127.0.0.1 only) |
 
 ## Notes
 

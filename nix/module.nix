@@ -77,6 +77,24 @@ in
         description = "Loopback port the sidecar listens on.";
       };
     };
+
+    bambuStudioApi = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Run the Bambu Studio sidecar for server-side slicing.";
+      };
+      image = lib.mkOption {
+        type = lib.types.str;
+        default = "ghcr.io/maziggy/bambu-studio-api:bambuddy-1.4.1";
+        description = "Bambu Studio API sidecar image.";
+      };
+      port = lib.mkOption {
+        type = lib.types.port;
+        default = 3001;
+        description = "Loopback port the Bambu Studio sidecar listens on.";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -116,12 +134,27 @@ in
       };
     };
 
+    virtualisation.oci-containers.containers.bambuddy-bambu-slicer = lib.mkIf cfg.bambuStudioApi.enable {
+      image = cfg.bambuStudioApi.image;
+      autoStart = true;
+      ports = [ "127.0.0.1:${toString cfg.bambuStudioApi.port}:3000" ];
+      volumes = [
+        "${cfg.stateDir}/slicer-bambu:/app/data"
+      ];
+      environment = {
+        NODE_ENV = "production";
+        PORT = "3000";
+        MAX_MODEL_UPLOAD_MB = "512";
+      };
+    };
+
     systemd.tmpfiles.rules = [
       "d ${cfg.stateDir} 0750 root root -"
       "d ${cfg.stateDir}/data 0750 ${toString cfg.uid} ${toString cfg.gid} -"
       "d ${cfg.stateDir}/logs 0750 ${toString cfg.uid} ${toString cfg.gid} -"
       "d ${cfg.backupsDir} 0750 ${toString cfg.uid} ${toString cfg.gid} -"
       "d ${cfg.stateDir}/slicer-orca 0755 root root -"
+      "d ${cfg.stateDir}/slicer-bambu 0755 root root -"
     ];
 
     services.caddy.virtualHosts = lib.mkIf (cfg.domain != null) {
