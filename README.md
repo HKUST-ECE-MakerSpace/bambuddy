@@ -32,6 +32,7 @@ bambuddy = {
 | `services.bambuddy.port` | `8100` | Web UI port (host networking; 8000 is procurement) |
 | `services.bambuddy.image` | `ghcr.io/maziggy/bambuddy:1.4.1` | Image tag to pin/bump |
 | `services.bambuddy.stateDir` | `/var/lib/bambuddy` | Bind-mount root (`data/`, `logs/`) |
+| `services.bambuddy.backupsDir` | `/home/ecemakers/bambuddy-backups` | Host dir for scheduled local backups (mounted at `/backups`) |
 | `services.bambuddy.uid` / `gid` | `1000` / `100` | Host uid/gid files are written as |
 | `services.bambuddy.domain` | `bambuddy.ecemaker.space` | Caddy vhost (`null` disables) |
 

@@ -36,6 +36,12 @@ in
       description = "Host directory holding the data and logs bind mounts.";
     };
 
+    backupsDir = lib.mkOption {
+      type = lib.types.str;
+      default = "/home/ecemakers/bambuddy-backups";
+      description = "Host directory for scheduled local backups (mounted at /backups).";
+    };
+
     uid = lib.mkOption {
       type = lib.types.int;
       default = 1000;
@@ -68,6 +74,7 @@ in
       volumes = [
         "${cfg.stateDir}/data:/app/data"
         "${cfg.stateDir}/logs:/app/logs"
+        "${cfg.backupsDir}:/backups"
       ];
       environment = {
         TZ = "Asia/Hong_Kong";
@@ -81,6 +88,7 @@ in
       "d ${cfg.stateDir} 0750 root root -"
       "d ${cfg.stateDir}/data 0750 ${toString cfg.uid} ${toString cfg.gid} -"
       "d ${cfg.stateDir}/logs 0750 ${toString cfg.uid} ${toString cfg.gid} -"
+      "d ${cfg.backupsDir} 0750 ${toString cfg.uid} ${toString cfg.gid} -"
     ];
 
     services.caddy.virtualHosts = lib.mkIf (cfg.domain != null) {
