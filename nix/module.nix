@@ -78,6 +78,49 @@ in
       };
     };
 
+    bambuStudioWeb = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Run the full Bambu Studio desktop GUI streamed in the browser (linuxserver/bambustudio).";
+      };
+      image = lib.mkOption {
+        type = lib.types.str;
+        default = "lscr.io/linuxserver/bambustudio:latest";
+        description = "Bambu Studio web-GUI container image.";
+      };
+      port = lib.mkOption {
+        type = lib.types.port;
+        default = 3200;
+        description = "Loopback HTTP port KasmVNC/Selkies is mapped to.";
+      };
+      domain = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = "slicer.ecemaker.space";
+        description = "Caddy virtual host for the web GUI; null disables the vhost.";
+      };
+      user = lib.mkOption {
+        type = lib.types.str;
+        default = "makerspace";
+        description = "Login user for the web GUI (KasmVNC basic auth).";
+      };
+      password = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Login password for the web GUI; null disables auth (do NOT expose without it).";
+      };
+      configDir = lib.mkOption {
+        type = lib.types.str;
+        default = "/home/ecemakers/bambustudio-config";
+        description = "Host directory mounted at /config (Bambu Studio profiles/settings).";
+      };
+      filesDir = lib.mkOption {
+        type = lib.types.str;
+        default = "/home/ecemakers/slicer-files";
+        description = "Host directory mounted at /files (shared model exchange).";
+      };
+    };
+
     bambuStudioApi = {
       enable = lib.mkOption {
         type = lib.types.bool;
@@ -148,6 +191,26 @@ in
       };
     };
 
+    virtualisation.oci-containers.containers.bambu-studio-web = lib.mkIf cfg.bambuStudioWeb.enable {
+      image = cfg.bambuStudioWeb.image;
+      autoStart = true;
+      ports = [ "127.0.0.1:${toString cfg.bambuStudioWeb.port}:3000" ];
+      volumes = [
+        "${cfg.bambuStudioWeb.configDir}:/config"
+        "${cfg.bambuStudioWeb.filesDir}:/files"
+      ];
+      extraOptions = [ "--shm-size=1g" ];
+      environment = {
+        PUID = toString cfg.uid;
+        PGID = toString cfg.gid;
+        TZ = "Asia/Hong_Kong";
+        DARK_MODE = "true";
+        CUSTOM_USER = cfg.bambuStudioWeb.user;
+      } // lib.optionalAttrs (cfg.bambuStudioWeb.password != null) {
+        PASSWORD = cfg.bambuStudioWeb.password;
+      };
+    };
+
     systemd.tmpfiles.rules = [
       "d ${cfg.stateDir} 0750 root root -"
       "d ${cfg.stateDir}/data 0750 ${toString cfg.uid} ${toString cfg.gid} -"
@@ -155,12 +218,23 @@ in
       "d ${cfg.backupsDir} 0750 ${toString cfg.uid} ${toString cfg.gid} -"
       "d ${cfg.stateDir}/slicer-orca 0755 root root -"
       "d ${cfg.stateDir}/slicer-bambu 0755 root root -"
+    ]
+    ++ lib.optionals cfg.bambuStudioWeb.enable [
+      "d ${cfg.bambuStudioWeb.configDir} 0750 ${toString cfg.uid} ${toString cfg.gid} -"
+      "d ${cfg.bambuStudioWeb.filesDir} 0750 ${toString cfg.uid} ${toString cfg.gid} -"
     ];
 
-    services.caddy.virtualHosts = lib.mkIf (cfg.domain != null) {
-      "${cfg.domain}".extraConfig = ''
-        reverse_proxy localhost:${toString cfg.port}
-      '';
-    };
+    services.caddy.virtualHosts = lib.mkMerge [
+      (lib.mkIf (cfg.domain != null) {
+        "${cfg.domain}".extraConfig = ''
+          reverse_proxy localhost:${toString cfg.port}
+        '';
+      })
+      (lib.mkIf (cfg.bambuStudioWeb.enable && cfg.bambuStudioWeb.domain != null) {
+        "${cfg.bambuStudioWeb.domain}".extraConfig = ''
+          reverse_proxy localhost:${toString cfg.bambuStudioWeb.port}
+        '';
+      })
+    ];
   };
 }

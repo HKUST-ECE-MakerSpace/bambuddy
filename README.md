@@ -37,6 +37,7 @@ bambuddy = {
 | `services.bambuddy.domain` | `bambuddy.ecemaker.space` | Caddy vhost (`null` disables) |
 | `services.bambuddy.slicerApi.{enable,image,port}` | `true`, `ghcr.io/maziggy/orca-slicer-api:bambuddy-1.4.1`, `3003` | OrcaSlicer sidecar for server-side slicing (127.0.0.1 only) |
 | `services.bambuddy.bambuStudioApi.{enable,image,port}` | `true`, `ghcr.io/maziggy/bambu-studio-api:bambuddy-1.4.1`, `3101` | Bambu Studio sidecar for server-side slicing (127.0.0.1 only) |
+| `services.bambuddy.bambuStudioWeb.{enable,image,port,domain,user,password,configDir,filesDir}` | `false`, `lscr.io/linuxserver/bambustudio:latest`, `3200`, `slicer.ecemaker.space`, `makerspace`, `null`, `/home/ecemakers/bambustudio-config`, `/home/ecemakers/slicer-files` | Full Bambu Studio desktop GUI streamed in browser (Selkies/KasmVNC) behind Caddy |
 
 ## Notes
 
