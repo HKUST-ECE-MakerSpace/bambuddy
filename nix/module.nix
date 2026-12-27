@@ -59,6 +59,24 @@ in
       default = "bambuddy.ecemaker.space";
       description = "Caddy virtual host to expose the UI on; null disables the vhost.";
     };
+
+    slicerApi = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Run the OrcaSlicer sidecar for server-side slicing.";
+      };
+      image = lib.mkOption {
+        type = lib.types.str;
+        default = "ghcr.io/maziggy/orca-slicer-api:bambuddy-1.4.1";
+        description = "OrcaSlicer API sidecar image.";
+      };
+      port = lib.mkOption {
+        type = lib.types.port;
+        default = 3003;
+        description = "Loopback port the sidecar listens on.";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -84,11 +102,26 @@ in
       };
     };
 
+    virtualisation.oci-containers.containers.bambuddy-orca-slicer = lib.mkIf cfg.slicerApi.enable {
+      image = cfg.slicerApi.image;
+      autoStart = true;
+      ports = [ "127.0.0.1:${toString cfg.slicerApi.port}:3000" ];
+      volumes = [
+        "${cfg.stateDir}/slicer-orca:/app/data"
+      ];
+      environment = {
+        NODE_ENV = "production";
+        PORT = "3000";
+        MAX_MODEL_UPLOAD_MB = "512";
+      };
+    };
+
     systemd.tmpfiles.rules = [
       "d ${cfg.stateDir} 0750 root root -"
       "d ${cfg.stateDir}/data 0750 ${toString cfg.uid} ${toString cfg.gid} -"
       "d ${cfg.stateDir}/logs 0750 ${toString cfg.uid} ${toString cfg.gid} -"
       "d ${cfg.backupsDir} 0750 ${toString cfg.uid} ${toString cfg.gid} -"
+      "d ${cfg.stateDir}/slicer-orca 0755 root root -"
     ];
 
     services.caddy.virtualHosts = lib.mkIf (cfg.domain != null) {

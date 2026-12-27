@@ -35,6 +35,7 @@ bambuddy = {
 | `services.bambuddy.backupsDir` | `/home/ecemakers/bambuddy-backups` | Host dir for scheduled local backups (mounted at `/backups`) |
 | `services.bambuddy.uid` / `gid` | `1000` / `100` | Host uid/gid files are written as |
 | `services.bambuddy.domain` | `bambuddy.ecemaker.space` | Caddy vhost (`null` disables) |
+| `services.bambuddy.slicerApi.{enable,image,port}` | `true`, `ghcr.io/maziggy/orca-slicer-api:bambuddy-1.4.1`, `3003` | OrcaSlicer sidecar for server-side slicing (127.0.0.1 only) |
 
 ## Notes
 
