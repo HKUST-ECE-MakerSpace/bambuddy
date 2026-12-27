@@ -91,7 +91,7 @@ in
       };
       port = lib.mkOption {
         type = lib.types.port;
-        default = 3001;
+        default = 3101;
         description = "Loopback port the Bambu Studio sidecar listens on.";
       };
     };
