@@ -1,0 +1,92 @@
+# Bambuddy (https://github.com/maziggy/bambuddy): self-hosted command centre
+# for Bambu Lab printers. Runs the upstream pre-built image under Docker;
+# host networking is required for LAN printer discovery and the virtual
+# printer listeners (MQTT 8883, FTPS 990, RTSP 322, ...). The web UI must not
+# use 8000 on a host that already runs procurement, hence port 8100 by
+# default; caddy fronts it as the configured domain. State lives in
+# /var/lib/bambuddy (bind mounts); the image entrypoint chowns it to PUID:PGID.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.services.bambuddy;
+in
+{
+  options.services.bambuddy = {
+    enable = lib.mkEnableOption "Bambuddy Bambu Lab printer control centre";
+
+    port = lib.mkOption {
+      type = lib.types.port;
+      default = 8100;
+      description = "Port the Bambuddy web UI listens on (host networking).";
+    };
+
+    image = lib.mkOption {
+      type = lib.types.str;
+      default = "ghcr.io/maziggy/bambuddy:1.4.1";
+      description = "Container image to run.";
+    };
+
+    stateDir = lib.mkOption {
+      type = lib.types.str;
+      default = "/var/lib/bambuddy";
+      description = "Host directory holding the data and logs bind mounts.";
+    };
+
+    uid = lib.mkOption {
+      type = lib.types.int;
+      default = 1000;
+      description = "Host uid the container writes files as.";
+    };
+
+    gid = lib.mkOption {
+      type = lib.types.int;
+      default = 100;
+      description = "Host gid the container writes files as.";
+    };
+
+    domain = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = "bambuddy.ecemaker.space";
+      description = "Caddy virtual host to expose the UI on; null disables the vhost.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    virtualisation.docker.enable = true;
+    virtualisation.oci-containers.backend = "docker";
+    virtualisation.oci-containers.containers.bambuddy = {
+      image = cfg.image;
+      autoStart = true;
+      extraOptions = [
+        "--network=host"
+        "--cap-add=NET_BIND_SERVICE"
+      ];
+      volumes = [
+        "${cfg.stateDir}/data:/app/data"
+        "${cfg.stateDir}/logs:/app/logs"
+      ];
+      environment = {
+        TZ = "Asia/Hong_Kong";
+        PORT = toString cfg.port;
+        PUID = toString cfg.uid;
+        PGID = toString cfg.gid;
+      };
+    };
+
+    systemd.tmpfiles.rules = [
+      "d ${cfg.stateDir} 0750 root root -"
+      "d ${cfg.stateDir}/data 0750 ${toString cfg.uid} ${toString cfg.gid} -"
+      "d ${cfg.stateDir}/logs 0750 ${toString cfg.uid} ${toString cfg.gid} -"
+    ];
+
+    services.caddy.virtualHosts = lib.mkIf (cfg.domain != null) {
+      "${cfg.domain}".extraConfig = ''
+        reverse_proxy localhost:${toString cfg.port}
+      '';
+    };
+  };
+}
