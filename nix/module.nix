@@ -154,6 +154,18 @@ in
         "${cfg.stateDir}/data:/app/data"
         "${cfg.stateDir}/logs:/app/logs"
         "${cfg.backupsDir}:/backups"
+        # Local patch: upload to internal eMMC over :6000 (BambuTunnelLocal)
+        # for printers with no SD card / USB stick (H2-series, P2S, X2D), so
+        # the queue can dispatch to a slot-less H2C instead of holding it for
+        # "No SD card" (upstream issue #2762). Files are copied from the repo
+        # into stateDir by tmpfiles below and bind-mounted over the image's
+        # Python modules.
+        "${cfg.stateDir}/patches/bambu_tunnel.py:/app/backend/app/services/bambu_tunnel.py:ro"
+        "${cfg.stateDir}/patches/print_scheduler.py:/app/backend/app/services/print_scheduler.py:ro"
+        "${cfg.stateDir}/patches/printer_manager.py:/app/backend/app/services/printer_manager.py:ro"
+        "${cfg.stateDir}/patches/bambu_mqtt.py:/app/backend/app/services/bambu_mqtt.py:ro"
+        "${cfg.stateDir}/patches/printer_models.py:/app/backend/app/utils/printer_models.py:ro"
+        "${cfg.stateDir}/patches/main.py:/app/backend/app/main.py:ro"
       ];
       environment = {
         TZ = "Asia/Hong_Kong";
@@ -218,6 +230,13 @@ in
       "d ${cfg.backupsDir} 0750 ${toString cfg.uid} ${toString cfg.gid} -"
       "d ${cfg.stateDir}/slicer-orca 0755 root root -"
       "d ${cfg.stateDir}/slicer-bambu 0755 root root -"
+      "d ${cfg.stateDir}/patches 0755 root root -"
+      "C ${cfg.stateDir}/patches/bambu_tunnel.py 0644 root root - ${../patches/bambu_tunnel.py}"
+      "C ${cfg.stateDir}/patches/print_scheduler.py 0644 root root - ${../patches/print_scheduler.py}"
+      "C ${cfg.stateDir}/patches/printer_manager.py 0644 root root - ${../patches/printer_manager.py}"
+      "C ${cfg.stateDir}/patches/bambu_mqtt.py 0644 root root - ${../patches/bambu_mqtt.py}"
+      "C ${cfg.stateDir}/patches/printer_models.py 0644 root root - ${../patches/printer_models.py}"
+      "C ${cfg.stateDir}/patches/main.py 0644 root root - ${../patches/main.py}"
     ]
     ++ lib.optionals cfg.bambuStudioWeb.enable [
       "d ${cfg.bambuStudioWeb.configDir} 0750 ${toString cfg.uid} ${toString cfg.gid} -"
