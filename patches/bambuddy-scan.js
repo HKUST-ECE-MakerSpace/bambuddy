@@ -250,8 +250,7 @@
       const addBtn = buttons[buttons.length - 1];
       const toolbar = addBtn.parentElement;
       if (!toolbar || !container.contains(toolbar)) continue;
-      const secondaryBtn = buttons.find((b) => b !== addBtn) || buttons[0];
-      return { container, toolbar, addBtn, secondaryBtn };
+      return { container, toolbar, addBtn };
     }
     return null;
   }
@@ -265,21 +264,24 @@
     }
     const info = findToolbar();
     if (!info) return;
-    /* Left-align the whole toolbar row next to the title instead of pushing it right. */
-    info.container.style.justifyContent = 'flex-start';
-    info.container.style.flexWrap = 'wrap';
-    info.container.style.columnGap = '16px';
-    info.container.style.rowGap = '12px';
-    if (existing && info.toolbar.contains(existing) && existing.previousElementSibling !== null && existing.nextElementSibling === info.addBtn) return;
+    /* Restore the original header alignment (title left, toolbar right). */
+    info.container.style.justifyContent = '';
+    info.container.style.flexWrap = '';
+    info.container.style.columnGap = '';
+    info.container.style.rowGap = '';
+    if (existing && info.toolbar.contains(existing) && existing.nextElementSibling === info.addBtn) return;
     if (existing) existing.remove();
-    const btn = info.secondaryBtn.cloneNode(true);
+    /* Clone the Add Spool button so font, padding, height and colour match. */
+    const btn = info.addBtn.cloneNode(true);
     btn.id = 'bb-scan-toolbar-btn';
     btn.type = 'button';
     btn.disabled = false;
     btn.removeAttribute('disabled');
     btn.removeAttribute('title');
     btn.setAttribute('title', 'Scan a filament box barcode and add it to inventory');
-    btn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>Scan Barcode';
+    const lang = (document.documentElement.lang || (function () { try { return localStorage.getItem('bambutrack_language') || ''; } catch (e) { return ''; } })() || 'en').toLowerCase();
+    const label = lang.indexOf('zh') === 0 ? '扫描耗材' : 'Scan Spool';
+    btn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-camera w-4 h-4"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>' + label;
     btn.addEventListener('click', openModal);
     info.toolbar.insertBefore(btn, info.addBtn);
   }
