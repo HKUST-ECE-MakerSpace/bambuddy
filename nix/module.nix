@@ -170,8 +170,10 @@ in
         # (Open Filament Database lookup endpoint + injected UI/static files).
         "${cfg.stateDir}/patches/barcode_scan.py:/app/backend/app/api/routes/barcode_scan.py:ro"
         "${cfg.stateDir}/patches/index.html:/app/static/index.html:ro"
-        "${cfg.stateDir}/patches/bambuddy-scan.js:/app/static/bambuddy-scan.js:ro"
-        "${cfg.stateDir}/patches/zxing.min.js:/app/static/bambuddy-zxing.min.js:ro"
+        # Mount under /assets: only /assets (plus img/icons/fonts) is served as
+        # static files; other root files fall through to the SPA catch-all.
+        "${cfg.stateDir}/patches/bambuddy-scan.js:/app/static/assets/bambuddy-scan.js:ro"
+        "${cfg.stateDir}/patches/zxing.min.js:/app/static/assets/bambuddy-zxing.min.js:ro"
       ];
       environment = {
         TZ = "Asia/Hong_Kong";
