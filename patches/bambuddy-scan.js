@@ -14,6 +14,9 @@
   let scanState = { stream: null, detector: null, reading: false, paused: false, zxReader: null, zxControls: null, timer: 0 };
   let lastCode = '';
   let lastCodeAt = 0;
+  let suppressedCode = '';
+  let suppressedAt = 0;
+  let absentSince = 0;
   let currentSuggestion = null;
   let currentMatches = [];
   let currentEan = '';
@@ -248,7 +251,13 @@
 
   function paused(value) {
     scanState.paused = !!value;
-    if (!value) lastCode = '';
+    if (!value) {
+      // Resume scanning: ignore the barcode that was just handled until it
+      // leaves the camera view (or a short timeout) so the same box in front
+      // of the lens doesn't immediately re-trigger and re-freeze the scanner.
+      if (lastCode) { suppressedCode = lastCode; suppressedAt = Date.now(); }
+      absentSince = 0;
+    }
   }
 
   function showMsg(text, kind) {
@@ -418,14 +427,28 @@
   async function nativeLoop() {
     if (!scanState.reading || !scanState.detector || !ui) return;
     if (!scanState.paused && ui.video.readyState >= 2) {
+      let sawCode = false;
       try {
         const codes = await scanState.detector.detect(ui.video);
         for (const c of codes) {
-          if (c && c.rawValue) { handleCode(c.rawValue); break; }
+          if (!c || !c.rawValue) continue;
+          sawCode = true;
+          const ean = normalizeEan(c.rawValue);
+          if (suppressedCode && ean === suppressedCode) continue;
+          handleCode(c.rawValue);
+          break;
         }
       } catch (e) { /* ignore frame errors */ }
+      if (!scanState.paused) {
+        if (sawCode) {
+          absentSince = 0;
+        } else if (suppressedCode) {
+          if (!absentSince) absentSince = Date.now();
+          else if (Date.now() - absentSince > 400) { suppressedCode = ''; absentSince = 0; }
+        }
+      }
     }
-    if (scanState.reading) scanState.timer = setTimeout(nativeLoop, 220);
+    if (scanState.reading) scanState.timer = setTimeout(nativeLoop, 180);
   }
 
   async function stopCamera() {
@@ -459,6 +482,8 @@
     const ean = normalizeEan(raw);
     if (!ean) return;
     const now = Date.now();
+    if (ean === suppressedCode && now - suppressedAt < 8000) return;
+    suppressedCode = '';
     if (ean === lastCode && now - lastCodeAt < 1500) return;
     lastCode = ean; lastCodeAt = now;
     paused(true);
@@ -638,9 +663,10 @@
         } catch (e) { /* alias save is best-effort */ }
       }
       markScanAdded(currentEan, ids);
-      showMsg('Added ' + ids.length + ' spool(s) — ID ' + ids.join(', ') + '. Barcode saved for future scans.', 'ok');
       resetScanUi();
       paused(false);
+      const scanningAgain = !!scanState.stream && scanState.reading;
+      showMsg('Added ' + ids.length + ' spool(s) — ID ' + ids.join(', ') + '. Barcode saved.' + (scanningAgain ? ' Scanning next filament…' : ''), 'ok');
     } catch (err) {
       showMsg('Failed to add spool: ' + (err.message || err), 'err');
     } finally {
