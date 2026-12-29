@@ -17,6 +17,7 @@
   let currentSuggestion = null;
   let currentMatches = [];
   let currentEan = '';
+  const SCAN_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-camera w-4 h-4"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>';
 
   function getToken() {
     try {
@@ -70,41 +71,50 @@
     style.id = 'bb-scan-style';
     style.textContent = `
       #bb-scan-overlay { position: fixed; inset: 0; z-index: 10000; display: none; align-items: center;
-        justify-content: center; background: rgba(0,0,0,.68); padding: 14px; }
+        justify-content: center; background: rgba(0,0,0,.55); padding: 14px; }
       #bb-scan-overlay.open { display: flex; }
-      #bb-scan-dialog { width: min(560px, 100%); max-height: 94vh; overflow-y: auto; background: #161b22;
-        color: #e6edf3; border: 1px solid #30363d; border-radius: 14px; padding: 16px;
-        font: 14px system-ui, -apple-system, "Segoe UI", sans-serif; box-shadow: 0 18px 48px rgba(0,0,0,.55); }
-      #bb-scan-dialog h2 { margin: 0; font-size: 18px; }
+      #bb-scan-dialog { width: min(560px, 100%); max-height: 94vh; overflow-y: auto; background: var(--bg-secondary);
+        color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 0.75rem; padding: 16px;
+        font-family: inherit; font-size: 14px; line-height: 1.5; box-shadow: var(--card-shadow, 0 18px 48px rgba(0,0,0,.35)); }
+      #bb-scan-dialog h2 { margin: 0; font-size: 18px; font-weight: 700; color: var(--text-primary); }
+      #bb-scan-dialog strong { color: var(--text-primary); }
       #bb-scan-dialog .bb-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
       #bb-scan-dialog .bb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
       @media (max-width: 520px) { #bb-scan-dialog .bb-grid { grid-template-columns: 1fr; } }
-      #bb-scan-dialog label { display: block; font-size: 12px; color: #8b949e; margin: 8px 0 3px; }
+      #bb-scan-dialog label { display: block; font-size: 12px; color: var(--text-muted); margin: 8px 0 3px; }
       #bb-scan-dialog input, #bb-scan-dialog select { width: 100%; box-sizing: border-box; padding: 8px 9px;
-        border-radius: 8px; border: 1px solid #30363d; background: #0d1117; color: #e6edf3; font: inherit; }
-      #bb-scan-dialog button.bb-btn { border: 0; border-radius: 8px; padding: 9px 14px; font: 600 14px inherit;
-        background: #00ae42; color: #fff; cursor: pointer; }
-      #bb-scan-dialog button.bb-btn.secondary { background: #30363d; }
-      #bb-scan-dialog button.bb-btn.ghost { background: transparent; border: 1px solid #30363d; color: #e6edf3; }
+        border-radius: 0.5rem; border: 1px solid var(--border-color); background: var(--bg-primary);
+        color: var(--text-primary); font: inherit; }
+      #bb-scan-dialog input:focus, #bb-scan-dialog select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+      #bb-scan-dialog button.bb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+        border: 0; border-radius: 0.5rem; padding: 8px 16px; font: inherit; font-weight: 500; font-size: 14px;
+        background: var(--accent); color: #fff; cursor: pointer; transition: background-color .15s; }
+      #bb-scan-dialog button.bb-btn:hover { background: var(--accent-light); }
+      #bb-scan-dialog button.bb-btn.secondary { background: var(--bg-tertiary); color: var(--text-primary); }
+      #bb-scan-dialog button.bb-btn.secondary:hover { background: var(--text-tertiary); color: #fff; }
+      #bb-scan-dialog button.bb-btn.ghost { background: transparent; border: 1px solid var(--border-color); color: var(--text-secondary); }
+      #bb-scan-dialog button.bb-btn.ghost:hover { background: var(--bg-tertiary); color: var(--text-primary); }
       #bb-scan-dialog button.bb-btn:disabled { opacity: .5; cursor: not-allowed; }
-      #bb-scan-close { margin-left: auto; background: transparent; border: 0; color: #8b949e; font-size: 22px;
+      #bb-scan-close { margin-left: auto; background: transparent; border: 0; color: var(--text-muted); font-size: 22px;
         line-height: 1; cursor: pointer; padding: 2px 6px; }
-      #bb-scan-video-wrap { position: relative; margin-top: 12px; background: #000; border-radius: 10px;
+      #bb-scan-close:hover { color: var(--text-primary); }
+      #bb-scan-video-wrap { position: relative; margin-top: 12px; background: #000; border-radius: 0.5rem;
         overflow: hidden; min-height: 190px; display: flex; align-items: center; justify-content: center; }
       #bb-scan-video { width: 100%; max-height: 42vh; object-fit: cover; display: none; }
-      #bb-scan-video-hint { color: #8b949e; font-size: 13px; padding: 18px; text-align: center; }
-      #bb-scan-msg { margin-top: 10px; padding: 9px 11px; border-radius: 8px; font-size: 13px; display: none; }
-      #bb-scan-msg.ok { display: block; background: #10291b; border: 1px solid #1f6b3c; color: #9af0b7; }
-      #bb-scan-msg.err { display: block; background: #351414; border: 1px solid #7a2424; color: #ffb3b3; }
-      #bb-scan-msg.info { display: block; background: #14243a; border: 1px solid #24456f; color: #b9d4ff; }
+      #bb-scan-video-hint { color: var(--text-muted); font-size: 13px; padding: 18px; text-align: center; }
+      #bb-scan-msg { margin-top: 10px; padding: 9px 11px; border-radius: 0.5rem; font-size: 13px; display: none; }
+      #bb-scan-msg.ok { display: block; border: 1px solid var(--status-ok); color: var(--status-ok); background: var(--bg-primary); }
+      #bb-scan-msg.err { display: block; border: 1px solid var(--status-error); color: var(--status-error); background: var(--bg-primary); }
+      #bb-scan-msg.info { display: block; border: 1px solid var(--accent); color: var(--text-primary); background: var(--bg-primary); }
       #bb-scan-product { margin-top: 12px; display: none; }
       #bb-scan-product .bb-head { display: flex; gap: 10px; align-items: center; }
-      #bb-scan-swatch { width: 40px; height: 40px; border-radius: 9px; border: 2px solid rgba(255,255,255,.25); flex: 0 0 auto; }
-      #bb-scan-product .bb-name { font-weight: 600; font-size: 15px; }
-      #bb-scan-product .bb-sub { color: #8b949e; font-size: 12px; margin-top: 2px; }
+      #bb-scan-swatch { width: 40px; height: 40px; border-radius: 0.5rem; border: 2px solid var(--border-color); flex: 0 0 auto; }
+      #bb-scan-product .bb-name { font-weight: 600; font-size: 15px; color: var(--text-primary); }
+      #bb-scan-product .bb-sub { color: var(--text-muted); font-size: 12px; margin-top: 2px; }
       #bb-scan-form { display: none; }
       #bb-scan-manual { flex: 1; min-width: 150px; }
       .bb-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+      #bb-scan-toolbar-btn { white-space: nowrap; }
     `;
     document.head.appendChild(style);
   }
@@ -264,12 +274,23 @@
     }
     const info = findToolbar();
     if (!info) return;
+    const lang = (document.documentElement.lang || (function () { try { return localStorage.getItem('bambutrack_language') || ''; } catch (e) { return ''; } })() || 'en').toLowerCase();
+    const isZh = lang.indexOf('zh') === 0;
+    const label = isZh ? '扫描耗材' : 'Scan Spool';
+    const title = isZh ? '扫描耗材包装条码并加入库存' : 'Scan a filament box barcode and add it to inventory';
     /* Restore the original header alignment (title left, toolbar right). */
     info.container.style.justifyContent = '';
     info.container.style.flexWrap = '';
     info.container.style.columnGap = '';
     info.container.style.rowGap = '';
-    if (existing && info.toolbar.contains(existing) && existing.nextElementSibling === info.addBtn) return;
+    if (existing && info.toolbar.contains(existing) && existing.nextElementSibling === info.addBtn) {
+      if (existing.dataset.label !== label) {
+        existing.dataset.label = label;
+        existing.setAttribute('title', title);
+        existing.innerHTML = SCAN_ICON_SVG + label;
+      }
+      return;
+    }
     if (existing) existing.remove();
     /* Clone the Add Spool button so font, padding, height and colour match. */
     const btn = info.addBtn.cloneNode(true);
@@ -278,10 +299,9 @@
     btn.disabled = false;
     btn.removeAttribute('disabled');
     btn.removeAttribute('title');
-    btn.setAttribute('title', 'Scan a filament box barcode and add it to inventory');
-    const lang = (document.documentElement.lang || (function () { try { return localStorage.getItem('bambutrack_language') || ''; } catch (e) { return ''; } })() || 'en').toLowerCase();
-    const label = lang.indexOf('zh') === 0 ? '扫描耗材' : 'Scan Spool';
-    btn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-camera w-4 h-4"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>' + label;
+    btn.setAttribute('title', title);
+    btn.dataset.label = label;
+    btn.innerHTML = SCAN_ICON_SVG + label;
     btn.addEventListener('click', openModal);
     info.toolbar.insertBefore(btn, info.addBtn);
   }
