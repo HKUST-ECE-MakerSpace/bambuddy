@@ -29,7 +29,7 @@ WEB_CACHE_FILE = Path("/app/data/.barcode-web-cache.json")
 CACHE_TTL = 6 * 3600
 DISK_MAX_AGE = 24 * 3600
 WEB_CACHE_TTL = 24 * 3600
-WEB_CACHE_VERSION = 2
+WEB_CACHE_VERSION = 3
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 SEARCH_UA = USER_AGENT
 
@@ -505,25 +505,26 @@ def _suggestion_from_page(ean, url, page):
     node = match_node or (products[0] if products and ean in page else None)
     if node is None and ean not in page:
         return None
-    title = str(node.get("name") or "").strip() if isinstance(node, dict) else ""
-    if not title:
-        title = _meta_title(page)
-    if not title:
+    raw_title = str(node.get("name") or "").strip() if isinstance(node, dict) else ""
+    if not raw_title:
+        raw_title = _meta_title(page)
+    if not raw_title:
         return None
-    brand = _parse_brand(title, node)
-    material = _parse_material(title, _meta_title(page))
+    brand = _parse_brand(raw_title, node)
+    material = _parse_material(raw_title, _meta_title(page))
     if isinstance(node, dict) and node.get("material"):
-        material = _parse_material(str(node.get("material")), title) or material
+        material = _parse_material(str(node.get("material")), raw_title) or material
     if not material:
         material = "PLA"
-    color = _detect_color(title, page)
+    color = _detect_color(raw_title, page)
     if not color and isinstance(node, dict):
         node_color = node.get("color")
         if isinstance(node_color, dict):
             node_color = node_color.get("name")
         if isinstance(node_color, str) and node_color.strip():
-            color = node_color.strip()
-    weight = _parse_weight(title) or 1000
+            node_color = node_color.strip()
+            color = _color_hit(node_color) or (node_color if all(ord(ch) < 128 for ch in node_color) else None)
+    weight = _parse_weight(raw_title) or 1000
     mpn = _parse_mpn(node, page)
     rgba = "FFFFFFFF"
     if color:
@@ -533,7 +534,7 @@ def _suggestion_from_page(ean, url, page):
                 break
     host = urllib.parse.urlparse(url).hostname or "web"
     subtype = None
-    low = title.lower()
+    low = raw_title.lower()
     for needle, label in (
         ("high speed", "High Speed"), ("highspeed", "High Speed"),
         ("matte", "Matte"), ("silk", "Silk"), ("basic", "Basic"),
@@ -542,7 +543,14 @@ def _suggestion_from_page(ean, url, page):
         if needle in low:
             subtype = label
             break
-    note = f"EAN: {ean} | Web lookup: {title} — {host}"
+    # Emit the same English product pattern as the Open Filament Database:
+    # filament_name = "<MATERIAL> [Subtype]", variant_name = colour.
+    canonical_name = " ".join(x for x in (material, subtype) if x).strip() or material
+    label_parts = [brand, canonical_name]
+    label = " ".join(x for x in label_parts if x)
+    if color:
+        label = (label + " — " + color).strip()
+    note = f"EAN: {ean} | Web lookup: {label}"[:480]
     return {
         "gtin": ean,
         "brand": brand,
@@ -550,19 +558,19 @@ def _suggestion_from_page(ean, url, page):
         "subtype": subtype,
         "color_name": color,
         "rgba": rgba,
-        "effect_type": infer_effect(title, subtype),
+        "effect_type": infer_effect(raw_title, subtype),
         "label_weight": weight,
         "core_weight": 250,
         "cost_per_kg": None,
-        "note": note[:480],
+        "note": note,
         "material_number": mpn,
-        "filament_name": title,
+        "filament_name": canonical_name,
         "variant_name": color,
-        "diameter": 1.75 if "1.75" in title else None,
+        "diameter": 1.75 if "1.75" in raw_title else None,
         "article_number": mpn,
         "ofdb_href": None,
         "candidate_url": url,
-        "title": title,
+        "title": canonical_name,
         "source": f"Web search ({host})",
         "needs_review": True,
     }
