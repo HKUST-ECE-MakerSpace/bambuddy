@@ -29,6 +29,7 @@ WEB_CACHE_FILE = Path("/app/data/.barcode-web-cache.json")
 CACHE_TTL = 6 * 3600
 DISK_MAX_AGE = 24 * 3600
 WEB_CACHE_TTL = 24 * 3600
+WEB_CACHE_VERSION = 2
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 SEARCH_UA = USER_AGENT
 
@@ -66,6 +67,22 @@ COLOR_HEX = {
     "brown": "8B4513FF", "natural": "F5F5DCFF", "clear": "FFFFFFCC",
     "transparent": "FFFFFFCC",
 }
+COLOR_WORDS = (
+    ("White", ("white", "weiss", "weiß", "blanc", "bianco", "blanco", "ホワイト", "白色", "白")),
+    ("Black", ("black", "schwarz", "noir", "nero", "negro", "ブラック", "黑色", "黑")),
+    ("Gray", ("gray", "grey", "grau", "gris", "grigio", "グレー", "灰色", "灰")),
+    ("Silver", ("silver", "silber", "argento", "プラチナ", "シルバー", "银色", "银")),
+    ("Red", ("red", "rot", "rouge", "rosso", "rojo", "レッド", "红色", "红")),
+    ("Blue", ("blue", "blau", "bleu", "blu", "azzurro", "azul", "ブルー", "蓝色", "蓝")),
+    ("Green", ("green", "grün", "gruen", "vert", "verde", "グリーン", "绿色", "绿")),
+    ("Yellow", ("yellow", "gelb", "jaune", "giallo", "amarillo", "イエロー", "黄色", "黄")),
+    ("Orange", ("orange", "arancio", "arancione", "naranja", "オレンジ", "橙色", "橙")),
+    ("Purple", ("purple", "lila", "violett", "violet", "viola", "morado", "パープル", "紫色", "紫")),
+    ("Pink", ("pink", "rosa", "rose", "rosado", "ピンク", "粉色", "粉")),
+    ("Brown", ("brown", "braun", "marrone", "marrón", "ブラウン", "棕色", "棕")),
+    ("Clear", ("clear", "transparent", "transparente", "translucent", "クリア", "透明")),
+    ("Natural", ("natural", "natur", "ナチュラル", "本色")),
+)
 SKIP_DOMAINS = (
     "search.brave.com", "brave.com", "duckduckgo.com", "youtube.com",
     "youtu.be", "reddit.com", "facebook.com", "twitter.com", "x.com",
@@ -394,27 +411,45 @@ def _parse_weight(title):
     return 1000
 
 
-def _parse_color(title, brand, material):
-    text = title or ""
-    for token in (brand or "", material or ""):
-        if token:
-            text = re.sub(r"\b" + re.escape(token) + r"\b", " ", text, flags=re.I)
-    text = re.sub(r"[™®]", " ", text)
-    text = re.sub(r"\b\d+(?:\.\d+)?\s*(?:mm|kg|g)\b", " ", text, flags=re.I)
-    text = re.sub(r"\b\d+\s*[-~x]\s*\d+\b", " ", text, flags=re.I)
-    stop = {
-        "filament", "spool", "3d", "printer", "printing", "high", "speed",
-        "refill", "with", "and", "for", "the", "new", "edition", "kg", "mm",
-        "polymaker", "bambu", "lab", "labs", "gigaparts", "3dprima", "prima",
-    }
-    words = []
-    for token in re.findall(r"[A-Za-z][A-Za-z/+.-]*", text):
-        if token.lower() in stop:
-            continue
-        words.append(token)
-        if len(words) >= 3:
-            break
-    return " ".join(words) or None
+def _color_hit(text):
+    low = (text or "").lower()
+    if not low:
+        return None
+    for canonical, terms in COLOR_WORDS:
+        for term in terms:
+            if any(ord(ch) > 0x2E80 for ch in term):
+                if term in low:
+                    return canonical
+            elif re.search(r"\b" + re.escape(term) + r"\b", low):
+                return canonical
+    return None
+
+
+def _detect_color(title, page):
+    color = _color_hit(title)
+    if color:
+        return color
+    meta = _meta_title(page)
+    if meta and meta != title:
+        color = _color_hit(meta)
+        if color:
+            return color
+    # Page attributes (e.g. Plentymarkets "backendName":"Grey") or common
+    # colour words appear in product details; pick the most frequent match.
+    low = (page or "").lower()
+    best = None
+    best_hits = 0
+    for canonical, terms in COLOR_WORDS:
+        hits = 0
+        for term in terms:
+            if any(ord(ch) > 0x2E80 for ch in term):
+                hits += low.count(term)
+            else:
+                hits += len(re.findall(r"\b" + re.escape(term) + r"\b", low))
+        if hits > best_hits:
+            best_hits = hits
+            best = canonical
+    return best if best_hits else None
 
 
 def _parse_brand(title, node):
@@ -441,13 +476,13 @@ def _parse_mpn(node, page):
         if isinstance(value, str) and value.strip():
             return value.strip()
     plain = _strip_tags(page[:400000])
-    match = re.search(
-        r"(?:Hersteller\s*Nr\.?|MPN|Mfr\.?\s*Part\s*(?:Number|No\.?)|"
-        r"Manufacturer\s*(?:Part\s*)?(?:Number|No\.?)|Artikelnr\.?|Item\s*No\.?)\s*[:#]?\s*([A-Z0-9][A-Z0-9._/-]{2,})",
-        plain, re.I,
-    )
-    if match:
-        return match.group(1)
+    for pattern in (
+        r"(?:Hersteller\s*Nr\.?|MPN|Mfr\.?\s*Part\s*(?:Number|No\.?)|Manufacturer\s*(?:Part\s*)?(?:Number|No\.?))\s*[:#]?\s*([A-Z0-9][A-Z0-9._/-]{2,})",
+        r"(?:Artikelnr\.?|Item\s*No\.?|Part\s*No\.?)\s*[:#]?\s*([A-Z0-9][A-Z0-9._/-]{2,})",
+    ):
+        match = re.search(pattern, plain, re.I)
+        if match:
+            return match.group(1)
     if isinstance(node, dict):
         for key in ("sku", "productID", "identifier"):
             value = node.get(key)
@@ -481,13 +516,13 @@ def _suggestion_from_page(ean, url, page):
         material = _parse_material(str(node.get("material")), title) or material
     if not material:
         material = "PLA"
-    color = None
-    if isinstance(node, dict):
-        color = node.get("color")
-        if isinstance(color, dict):
-            color = color.get("name")
-    if not color or not isinstance(color, str):
-        color = _parse_color(title, brand, material)
+    color = _detect_color(title, page)
+    if not color and isinstance(node, dict):
+        node_color = node.get("color")
+        if isinstance(node_color, dict):
+            node_color = node_color.get("name")
+        if isinstance(node_color, str) and node_color.strip():
+            color = node_color.strip()
     weight = _parse_weight(title) or 1000
     mpn = _parse_mpn(node, page)
     rgba = "FFFFFFFF"
@@ -575,6 +610,20 @@ def _web_lookup_sync(ean):
                 seen_hosts.add(host)
             if len(results) >= 3:
                 break
+
+    def score(item):
+        value = 0
+        if item.get("color_name"):
+            value += 3
+        if item.get("material_number"):
+            value += 2
+        if item.get("brand"):
+            value += 1
+        if item.get("title") and all(ord(ch) < 128 for ch in item["title"]):
+            value += 1
+        return value
+
+    results.sort(key=score, reverse=True)
     return results
 
 
@@ -584,11 +633,13 @@ async def _web_lookup(ean):
         cache = {}
     entry = cache.get(ean)
     now = time.time()
-    if isinstance(entry, dict) and now - float(entry.get("ts") or 0) < WEB_CACHE_TTL:
+    if (isinstance(entry, dict) and entry.get("v") == WEB_CACHE_VERSION
+            and now - float(entry.get("ts") or 0) < WEB_CACHE_TTL):
         return entry.get("matches") or []
     async with _web_lock:
         entry = cache.get(ean)
-        if isinstance(entry, dict) and time.time() - float(entry.get("ts") or 0) < WEB_CACHE_TTL:
+        if (isinstance(entry, dict) and entry.get("v") == WEB_CACHE_VERSION
+                and time.time() - float(entry.get("ts") or 0) < WEB_CACHE_TTL):
             return entry.get("matches") or []
         try:
             matches = await asyncio.to_thread(_web_lookup_sync, ean)
@@ -598,7 +649,7 @@ async def _web_lookup(ean):
             cache = await asyncio.to_thread(_read_json_file, WEB_CACHE_FILE, {})
             if not isinstance(cache, dict):
                 cache = {}
-            cache[ean] = {"ts": time.time(), "matches": matches}
+            cache[ean] = {"v": WEB_CACHE_VERSION, "ts": time.time(), "matches": matches}
             await asyncio.to_thread(_write_json_file, WEB_CACHE_FILE, cache)
         return matches
 
