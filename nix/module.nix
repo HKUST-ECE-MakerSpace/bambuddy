@@ -166,6 +166,12 @@ in
         "${cfg.stateDir}/patches/bambu_mqtt.py:/app/backend/app/services/bambu_mqtt.py:ro"
         "${cfg.stateDir}/patches/printer_models.py:/app/backend/app/utils/printer_models.py:ro"
         "${cfg.stateDir}/patches/main.py:/app/backend/app/main.py:ro"
+        # Local patch: filament barcode scanner on the Inventory page
+        # (Open Filament Database lookup endpoint + injected UI/static files).
+        "${cfg.stateDir}/patches/barcode_scan.py:/app/backend/app/api/routes/barcode_scan.py:ro"
+        "${cfg.stateDir}/patches/index.html:/app/static/index.html:ro"
+        "${cfg.stateDir}/patches/bambuddy-scan.js:/app/static/bambuddy-scan.js:ro"
+        "${cfg.stateDir}/patches/zxing.min.js:/app/static/bambuddy-zxing.min.js:ro"
       ];
       environment = {
         TZ = "Asia/Hong_Kong";
@@ -237,6 +243,10 @@ in
       "C ${cfg.stateDir}/patches/bambu_mqtt.py 0644 root root - ${../patches/bambu_mqtt.py}"
       "C ${cfg.stateDir}/patches/printer_models.py 0644 root root - ${../patches/printer_models.py}"
       "C ${cfg.stateDir}/patches/main.py 0644 root root - ${../patches/main.py}"
+      "C ${cfg.stateDir}/patches/barcode_scan.py 0644 root root - ${../patches/barcode_scan.py}"
+      "C ${cfg.stateDir}/patches/index.html 0644 root root - ${../patches/index.html}"
+      "C ${cfg.stateDir}/patches/bambuddy-scan.js 0644 root root - ${../patches/bambuddy-scan.js}"
+      "C ${cfg.stateDir}/patches/zxing.min.js 0644 root root - ${../patches/zxing.min.js}"
     ]
     ++ lib.optionals cfg.bambuStudioWeb.enable [
       "d ${cfg.bambuStudioWeb.configDir} 0750 ${toString cfg.uid} ${toString cfg.gid} -"
