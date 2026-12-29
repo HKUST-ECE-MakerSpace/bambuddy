@@ -543,6 +543,69 @@
     };
   }
 
+  function normKey(v) { return String(v == null ? '' : v).trim().toLowerCase(); }
+
+  function spoolIsSameProduct(product, ean, s) {
+    const codes = [];
+    if (ean) codes.push(String(ean));
+    if (product.material_number) codes.push(String(product.material_number));
+    const sNote = String(s.note || '');
+    const sCodes = [s.material_number, s.ean].filter(Boolean).map(String);
+    for (const c of codes) {
+      if (sCodes.indexOf(c) !== -1 || sNote.indexOf(c) !== -1) return true;
+    }
+    if (!product.material || normKey(s.material) !== normKey(product.material)) return false;
+    if (normKey(s.brand) !== normKey(product.brand)) return false;
+    if (normKey(s.subtype) !== normKey(product.subtype)) return false;
+    return String(s.rgba || '').toUpperCase() === String(product.rgba || '').toUpperCase();
+  }
+
+  function recentScanInfo(ean) {
+    if (!ean) return null;
+    try {
+      const map = JSON.parse(localStorage.getItem('bb-recent-scan-adds') || '{}');
+      const rec = map[ean];
+      if (rec && Date.now() - rec.ts < 10 * 60 * 1000) return rec;
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+
+  function markScanAdded(ean, ids) {
+    if (!ean) return;
+    try {
+      const map = JSON.parse(localStorage.getItem('bb-recent-scan-adds') || '{}');
+      map[ean] = { ts: Date.now(), ids: ids };
+      localStorage.setItem('bb-recent-scan-adds', JSON.stringify(map));
+    } catch (e) { /* ignore */ }
+  }
+
+  async function confirmNotDuplicate(product, ean) {
+    if (!product.material) return true;
+    let existing = [];
+    try {
+      existing = (await apiFetch('/inventory/spools')) || [];
+    } catch (e) {
+      return true; // lookup failed; don't block adding
+    }
+    const dupes = (Array.isArray(existing) ? existing : []).filter((s) => spoolIsSameProduct(product, ean, s));
+    const recent = recentScanInfo(ean);
+    if (!dupes.length && !recent) return true;
+    const lines = dupes.slice(0, 5).map((s) => {
+      const label = [s.brand, s.material, s.subtype, s.color_name || ('#' + String(s.rgba || '').slice(0, 6))].filter(Boolean).join(' ');
+      return '  #' + s.id + ' ' + label;
+    });
+    let msg = '';
+    if (recent) {
+      msg += 'Same barcode ' + ean + ' was just added ' + Math.max(0, Math.round((Date.now() - recent.ts) / 1000)) + ' s ago'
+        + (recent.ids && recent.ids.length ? ' (spool ID ' + recent.ids.join(', ') + ')' : '') + '.\n\n';
+    }
+    if (dupes.length) {
+      msg += 'This filament is already in inventory:\n' + lines.join('\n') + (dupes.length > 5 ? '\n  … +' + (dupes.length - 5) + ' more' : '') + '\n\n';
+    }
+    msg += 'Possible double scan. Press OK to add anyway (e.g. genuinely another spool of the same filament), or Cancel to abort.';
+    return window.confirm(msg);
+  }
+
   async function submitAdd(ev) {
     if (ev && ev.preventDefault) ev.preventDefault();
     if (!ui) return;
@@ -551,6 +614,10 @@
     const qty = Math.max(1, Math.min(100, Number(ui.qty.value || 1)));
     if (!product.material_number && currentEan) product.material_number = currentEan;
     if (product.note && currentEan && product.note.indexOf(currentEan) === -1) product.note = 'EAN: ' + currentEan + ' | ' + product.note;
+    if (!(await confirmNotDuplicate(product, currentEan))) {
+      showMsg('Cancelled — duplicate scan not added.', 'info');
+      return;
+    }
     ui.addBtn.disabled = true;
     try {
       const created = await apiFetch('/inventory/spools/bulk', {
@@ -570,6 +637,7 @@
           });
         } catch (e) { /* alias save is best-effort */ }
       }
+      markScanAdded(currentEan, ids);
       showMsg('Added ' + ids.length + ' spool(s) — ID ' + ids.join(', ') + '. Barcode saved for future scans.', 'ok');
       resetScanUi();
       paused(false);
