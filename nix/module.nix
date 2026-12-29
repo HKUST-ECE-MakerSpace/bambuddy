@@ -237,6 +237,13 @@ in
       "d ${cfg.stateDir}/slicer-orca 0755 root root -"
       "d ${cfg.stateDir}/slicer-bambu 0755 root root -"
       "d ${cfg.stateDir}/patches 0755 root root -"
+      # tmpfiles type C skips an existing file whose mtime equals the store
+      # source (both epoch), so remove old copies first to force refresh.
+      "r ${cfg.stateDir}/patches/main.py"
+      "r ${cfg.stateDir}/patches/barcode_scan.py"
+      "r ${cfg.stateDir}/patches/index.html"
+      "r ${cfg.stateDir}/patches/bambuddy-scan.js"
+      "r ${cfg.stateDir}/patches/zxing.min.js"
       "C ${cfg.stateDir}/patches/bambu_tunnel.py 0644 root root - ${../patches/bambu_tunnel.py}"
       "C ${cfg.stateDir}/patches/print_scheduler.py 0644 root root - ${../patches/print_scheduler.py}"
       "C ${cfg.stateDir}/patches/printer_manager.py 0644 root root - ${../patches/printer_manager.py}"
