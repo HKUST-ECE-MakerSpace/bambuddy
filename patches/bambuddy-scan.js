@@ -17,6 +17,7 @@
   let currentSuggestion = null;
   let currentMatches = [];
   let currentEan = '';
+  let detailsOpen = false;
   const SCAN_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-camera w-4 h-4"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>';
 
   function getToken() {
@@ -73,9 +74,13 @@
       #bb-scan-overlay { position: fixed; inset: 0; z-index: 10000; display: none; align-items: center;
         justify-content: center; background: rgba(0,0,0,.55); padding: 14px; }
       #bb-scan-overlay.open { display: flex; }
-      #bb-scan-dialog { width: min(560px, 100%); max-height: 94vh; overflow-y: auto; background: var(--bg-secondary);
-        color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 0.75rem; padding: 16px;
+      #bb-scan-dialog { width: min(560px, 100%); max-height: 94vh; max-height: calc(100dvh - 28px); overflow-y: auto;
+        -webkit-overflow-scrolling: touch; overscroll-behavior: contain; background: var(--bg-secondary);
+        color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 0.75rem;
+        padding: 16px; padding-bottom: max(16px, env(safe-area-inset-bottom));
         font-family: inherit; font-size: 14px; line-height: 1.5; box-shadow: var(--card-shadow, 0 18px 48px rgba(0,0,0,.35)); }
+      #bb-scan-dialog .bb-qty { width: 72px; }
+      #bb-scan-dialog #bb-scan-actions label { margin: 0; font-size: 13px; color: var(--text-secondary); }
       #bb-scan-dialog h2 { margin: 0; font-size: 18px; font-weight: 700; color: var(--text-primary); }
       #bb-scan-dialog strong { color: var(--text-primary); }
       #bb-scan-dialog .bb-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
@@ -154,10 +159,16 @@
             </div>
           </div>
         </div>
-        <form id="bb-scan-form" autocomplete="off">
+        <div id="bb-scan-actions" class="bb-row" style="display:none">
+          <label style="margin:0; display:flex; align-items:center; gap:6px">Quantity <input id="bb-qty" class="bb-qty" type="number" value="1" min="1" max="100"></label>
+          <button id="bb-scan-add" class="bb-btn" type="button">Add to inventory</button>
+          <button id="bb-scan-expand" class="bb-btn ghost" type="button">Expand details</button>
+          <button id="bb-scan-cancel" class="bb-btn ghost" type="button">Cancel</button>
+        </div>
+        <form id="bb-scan-form" autocomplete="off" style="display:none">
           <div class="bb-row" style="justify-content:space-between">
             <strong id="bb-scan-form-title">Product details</strong>
-            <span id="bb-scan-ean" class="bb-mono" style="color:#8b949e"></span>
+            <span id="bb-scan-ean" class="bb-mono" style="color:var(--text-muted)"></span>
           </div>
           <div class="bb-grid">
             <div><label>Brand</label><input id="bb-f-brand" list="bb-brand-list"></div>
@@ -171,15 +182,10 @@
             <div><label>Net weight (g)</label><input id="bb-f-label-weight" type="number" value="1000" min="1"></div>
             <div><label>Empty spool weight (g)</label><input id="bb-f-core-weight" type="number" value="250" min="0"></div>
             <div><label>Cost per kg</label><input id="bb-f-cost" type="number" step="0.01" min="0"></div>
-            <div><label>Quantity</label><input id="bb-f-qty" type="number" value="1" min="1" max="100"></div>
             <div><label>Material number</label><input id="bb-f-matnum"></div>
             <div><label>Storage location</label><input id="bb-f-location"></div>
           </div>
           <label>Note</label><input id="bb-f-note" placeholder="optional">
-          <div class="bb-row">
-            <button id="bb-scan-add" class="bb-btn" type="submit">Add to inventory</button>
-            <button id="bb-scan-cancel" class="bb-btn ghost" type="button">Cancel</button>
-          </div>
         </form>
       </div>`;
     document.body.appendChild(overlay);
@@ -201,6 +207,9 @@
       videoHint: document.getElementById('bb-scan-video-hint'),
       msg: document.getElementById('bb-scan-msg'),
       product: document.getElementById('bb-scan-product'),
+      actions: document.getElementById('bb-scan-actions'),
+      qty: document.getElementById('bb-qty'),
+      expandBtn: document.getElementById('bb-scan-expand'),
       swatch: document.getElementById('bb-scan-swatch'),
       name: document.getElementById('bb-scan-name'),
       meta: document.getElementById('bb-scan-meta'),
@@ -222,7 +231,7 @@
     overlay.addEventListener('click', (ev) => { if (ev.target === overlay) closeModal(); });
     ui.startBtn.addEventListener('click', startCamera);
     ui.stopBtn.addEventListener('click', stopCamera);
-    ui.rescanBtn.addEventListener('click', () => { paused(false); showMsg('', ''); ui.product.style.display = 'none'; ui.form.style.display = 'none'; });
+    ui.rescanBtn.addEventListener('click', () => { resetScanUi(); paused(false); showMsg('', ''); });
     ui.lookupBtn.addEventListener('click', () => {
       const ean = normalizeEan(ui.manual.value);
       if (!ean) { showMsg('Not a valid EAN-13 or UPC-A barcode', 'err'); return; }
@@ -230,8 +239,10 @@
       lookupEan(ean);
     });
     ui.manual.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); ui.lookupBtn.click(); } });
-    ui.form.addEventListener('submit', submitAdd);
-    ui.cancelBtn.addEventListener('click', () => { ui.product.style.display = 'none'; ui.form.style.display = 'none'; paused(false); showMsg('', ''); });
+    ui.form.addEventListener('submit', (ev) => ev.preventDefault());
+    ui.addBtn.addEventListener('click', submitAdd);
+    ui.expandBtn.addEventListener('click', () => setDetails(!detailsOpen, true));
+    ui.cancelBtn.addEventListener('click', () => { resetScanUi(); paused(false); showMsg('', ''); });
     return ui;
   }
 
@@ -244,6 +255,29 @@
     if (!ui) return;
     ui.msg.textContent = text || '';
     ui.msg.className = kind || '';
+  }
+
+  function zhLang() {
+    let stored = '';
+    try { stored = localStorage.getItem('bambutrack_language') || ''; } catch (e) {}
+    return ((document.documentElement.lang || stored || 'en').toLowerCase().indexOf('zh') === 0);
+  }
+
+  function tr(en, zh) { return zhLang() ? zh : en; }
+
+  function setDetails(open, scrollIntoView) {
+    if (!ui) return;
+    detailsOpen = !!open;
+    ui.form.style.display = detailsOpen ? 'block' : 'none';
+    ui.expandBtn.textContent = detailsOpen ? tr('Collapse details', '收起详情') : tr('Expand details', '展开详情');
+    if (detailsOpen && scrollIntoView) ui.form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function resetScanUi() {
+    if (!ui) return;
+    ui.product.style.display = 'none';
+    ui.actions.style.display = 'none';
+    setDetails(false, false);
   }
 
   function isInventoryRoute() {
@@ -267,6 +301,7 @@
 
   function syncButton() {
     if (!ui) return;
+    if (ui.expandBtn) ui.expandBtn.textContent = detailsOpen ? tr('Collapse details', '收起详情') : tr('Expand details', '展开详情');
     const existing = document.getElementById('bb-scan-toolbar-btn');
     if (!isInventoryRoute()) {
       if (existing) existing.remove();
@@ -313,8 +348,7 @@
     ui.videoHint.style.display = 'block';
     ui.video.style.display = 'none';
     showMsg('', '');
-    ui.product.style.display = 'none';
-    ui.form.style.display = 'none';
+    resetScanUi();
     ui.manual.value = '';
     paused(false);
   }
@@ -443,7 +477,7 @@
     document.getElementById('bb-f-label-weight').value = v.label_weight || 1000;
     document.getElementById('bb-f-core-weight').value = v.core_weight != null ? v.core_weight : 250;
     document.getElementById('bb-f-cost').value = v.cost_per_kg != null ? v.cost_per_kg : '';
-    document.getElementById('bb-f-qty').value = 1;
+    ui.qty.value = 1;
     document.getElementById('bb-f-matnum').value = v.material_number || v.gtin || '';
     document.getElementById('bb-f-location').value = v.storage_location || '';
     document.getElementById('bb-f-note').value = v.note || '';
@@ -453,8 +487,7 @@
   async function lookupEan(ean) {
     paused(true);
     showMsg('Looking up ' + ean + ' in Open Filament Database…', 'info');
-    ui.product.style.display = 'none';
-    ui.form.style.display = 'none';
+    resetScanUi();
     try {
       const data = await apiFetch('/inventory/barcode-lookup?gtin=' + encodeURIComponent(ean));
       currentMatches = data.matches || [];
@@ -469,14 +502,16 @@
         ui.meta.textContent = [p.material, p.subtype, 'net ' + p.label_weight + ' g', p.article_number ? 'art. ' + p.article_number : ''].filter(Boolean).join(' · ');
         ui.source.textContent = p.source || 'Open Filament Database';
         fillForm(p, false);
-        ui.form.style.display = 'block';
-        showMsg(currentMatches.length > 1 ? ('Found ' + currentMatches.length + ' matches; using the first one.') : 'Found in Open Filament Database — review and add.', 'ok');
+        ui.actions.style.display = 'flex';
+        setDetails(false, false);
+        showMsg(currentMatches.length > 1 ? ('Found ' + currentMatches.length + ' matches; using the first one.') : 'Found in Open Filament Database — press Add to inventory or Expand details to edit.', 'ok');
       } else {
         fillForm({ material: '', rgba: 'FFFFFFFF', gtin: currentEan, note: 'EAN: ' + currentEan }, true);
-        ui.form.style.display = 'block';
-        showMsg('Not found in Open Filament Database. Enter the product details once, then add.', 'err');
+        ui.actions.style.display = 'flex';
+        setDetails(false, false);
+        showMsg('Not found in Open Filament Database. Press Expand details to enter the product once, then add.', 'err');
       }
-      ui.form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      ui.actions.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     } catch (err) {
       showMsg(err.message || 'Barcode lookup failed', 'err');
       paused(false);
@@ -504,11 +539,11 @@
   }
 
   async function submitAdd(ev) {
-    ev.preventDefault();
+    if (ev && ev.preventDefault) ev.preventDefault();
     if (!ui) return;
     const product = formProduct();
-    if (!product.material) { showMsg('Material is required', 'err'); return; }
-    const qty = Math.max(1, Math.min(100, Number(document.getElementById('bb-f-qty').value || 1)));
+    if (!product.material) { showMsg('Material is required — press Expand details to fill it in.', 'err'); return; }
+    const qty = Math.max(1, Math.min(100, Number(ui.qty.value || 1)));
     if (!product.material_number && currentEan) product.material_number = currentEan;
     if (product.note && currentEan && product.note.indexOf(currentEan) === -1) product.note = 'EAN: ' + currentEan + ' | ' + product.note;
     ui.addBtn.disabled = true;
@@ -519,8 +554,7 @@
       });
       const ids = (created || []).map((s) => s.id);
       showMsg('Added ' + ids.length + ' spool(s) — ID ' + ids.join(', ') + '. Ready for the next box.', 'ok');
-      ui.form.style.display = 'none';
-      ui.product.style.display = 'none';
+      resetScanUi();
       paused(false);
     } catch (err) {
       showMsg('Failed to add spool: ' + (err.message || err), 'err');
