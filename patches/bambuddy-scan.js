@@ -69,11 +69,6 @@
     const style = document.createElement('style');
     style.id = 'bb-scan-style';
     style.textContent = `
-      #bb-scan-fab { position: fixed; right: 20px; bottom: 20px; z-index: 9998; display: none;
-        align-items: center; gap: 8px; padding: 12px 18px; border: 0; border-radius: 999px;
-        background: #00ae42; color: #fff; font: 600 14px system-ui, -apple-system, "Segoe UI", sans-serif;
-        box-shadow: 0 8px 24px rgba(0,0,0,.45); cursor: pointer; }
-      #bb-scan-fab:hover { filter: brightness(1.08); }
       #bb-scan-overlay { position: fixed; inset: 0; z-index: 10000; display: none; align-items: center;
         justify-content: center; background: rgba(0,0,0,.68); padding: 14px; }
       #bb-scan-overlay.open { display: flex; }
@@ -117,13 +112,6 @@
   function injectUi() {
     if (ui) return ui;
     injectStyles();
-    const fab = document.createElement('button');
-    fab.id = 'bb-scan-fab';
-    fab.type = 'button';
-    fab.textContent = '📷 Scan Barcode';
-    fab.title = 'Scan a filament box barcode and add it to inventory';
-    document.body.appendChild(fab);
-
     const overlay = document.createElement('div');
     overlay.id = 'bb-scan-overlay';
     overlay.innerHTML = `
@@ -196,7 +184,6 @@
     })();
 
     ui = {
-      fab,
       overlay,
       dialog: document.getElementById('bb-scan-dialog'),
       video: document.getElementById('bb-scan-video'),
@@ -221,7 +208,6 @@
       closeBtn: document.getElementById('bb-scan-close'),
     };
 
-    fab.addEventListener('click', openModal);
     ui.closeBtn.addEventListener('click', closeModal);
     overlay.addEventListener('click', (ev) => { if (ev.target === overlay) closeModal(); });
     ui.startBtn.addEventListener('click', startCamera);
@@ -254,9 +240,48 @@
     return /(^|\/)inventory\/?$/i.test(window.location.pathname || '');
   }
 
-  function syncFab() {
+  function findToolbar() {
+    const candidates = document.querySelectorAll('div.flex.flex-col.gap-4');
+    for (const container of candidates) {
+      if (!container.classList.contains('sm:flex-row')) continue;
+      if (!container.querySelector('h1')) continue;
+      const buttons = Array.from(container.querySelectorAll('button')).filter((b) => b.id !== 'bb-scan-toolbar-btn');
+      if (buttons.length < 4) continue;
+      const addBtn = buttons[buttons.length - 1];
+      const toolbar = addBtn.parentElement;
+      if (!toolbar || !container.contains(toolbar)) continue;
+      const secondaryBtn = buttons.find((b) => b !== addBtn) || buttons[0];
+      return { container, toolbar, addBtn, secondaryBtn };
+    }
+    return null;
+  }
+
+  function syncButton() {
     if (!ui) return;
-    ui.fab.style.display = isInventoryRoute() ? 'flex' : 'none';
+    const existing = document.getElementById('bb-scan-toolbar-btn');
+    if (!isInventoryRoute()) {
+      if (existing) existing.remove();
+      return;
+    }
+    const info = findToolbar();
+    if (!info) return;
+    /* Left-align the whole toolbar row next to the title instead of pushing it right. */
+    info.container.style.justifyContent = 'flex-start';
+    info.container.style.flexWrap = 'wrap';
+    info.container.style.columnGap = '16px';
+    info.container.style.rowGap = '12px';
+    if (existing && info.toolbar.contains(existing) && existing.previousElementSibling !== null && existing.nextElementSibling === info.addBtn) return;
+    if (existing) existing.remove();
+    const btn = info.secondaryBtn.cloneNode(true);
+    btn.id = 'bb-scan-toolbar-btn';
+    btn.type = 'button';
+    btn.disabled = false;
+    btn.removeAttribute('disabled');
+    btn.removeAttribute('title');
+    btn.setAttribute('title', 'Scan a filament box barcode and add it to inventory');
+    btn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>Scan Barcode';
+    btn.addEventListener('click', openModal);
+    info.toolbar.insertBefore(btn, info.addBtn);
   }
 
   function openModal() {
@@ -484,13 +509,13 @@
 
   function init() {
     injectUi();
-    syncFab();
-    window.addEventListener('popstate', syncFab);
+    syncButton();
+    window.addEventListener('popstate', syncButton);
     const push = history.pushState;
-    history.pushState = function () { const r = push.apply(this, arguments); setTimeout(syncFab, 0); return r; };
+    history.pushState = function () { const r = push.apply(this, arguments); setTimeout(syncButton, 0); return r; };
     const replace = history.replaceState;
-    history.replaceState = function () { const r = replace.apply(this, arguments); setTimeout(syncFab, 0); return r; };
-    setInterval(syncFab, 600);
+    history.replaceState = function () { const r = replace.apply(this, arguments); setTimeout(syncButton, 0); return r; };
+    setInterval(syncButton, 500);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
