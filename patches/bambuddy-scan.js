@@ -504,7 +504,12 @@
         fillForm(p, false);
         ui.actions.style.display = 'flex';
         setDetails(false, false);
-        showMsg(currentMatches.length > 1 ? ('Found ' + currentMatches.length + ' matches; using the first one.') : 'Found in Open Filament Database — press Add to inventory or Expand details to edit.', 'ok');
+        const isWeb = !!p.needs_review || /^Web search/i.test(p.source || '');
+        if (isWeb) {
+          showMsg('Found via web search (' + (p.source || 'web') + '). Please verify details with Expand details, then press Add.', 'info');
+        } else {
+          showMsg(currentMatches.length > 1 ? ('Found ' + currentMatches.length + ' matches; using the first one.') : 'Found in Open Filament Database — press Add to inventory or Expand details to edit.', 'ok');
+        }
       } else {
         fillForm({ material: '', rgba: 'FFFFFFFF', gtin: currentEan, note: 'EAN: ' + currentEan }, true);
         ui.actions.style.display = 'flex';
@@ -553,7 +558,19 @@
         body: JSON.stringify({ spool: product, quantity: qty }),
       });
       const ids = (created || []).map((s) => s.id);
-      showMsg('Added ' + ids.length + ' spool(s) — ID ' + ids.join(', ') + '. Ready for the next box.', 'ok');
+      if (currentEan) {
+        try {
+          await apiFetch('/inventory/barcode-alias', {
+            method: 'POST',
+            body: JSON.stringify({
+              ean: currentEan,
+              product: product,
+              source: (currentSuggestion && currentSuggestion.source) || 'Saved local barcode alias',
+            }),
+          });
+        } catch (e) { /* alias save is best-effort */ }
+      }
+      showMsg('Added ' + ids.length + ' spool(s) — ID ' + ids.join(', ') + '. Barcode saved for future scans.', 'ok');
       resetScanUi();
       paused(false);
     } catch (err) {

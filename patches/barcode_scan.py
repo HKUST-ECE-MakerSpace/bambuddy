@@ -1,18 +1,20 @@
-"""Barcode lookup for filament boxes via the Open Filament Database.
+"""Barcode lookup for filament boxes.
 
-The Open Filament Database (https://openfilamentdatabase.org, MIT) publishes a
-static GTIN/EAN index at api.openfilamentdatabase.org. We cache the index on
-/app/data (persisted in the Bambuddy data dir) and resolve a scanned EAN-13 /
-UPC-A to a filament suggestion (brand, material, colour, weight, ...).
+1. Local confirmed EAN aliases (saved when a spool is added).
+2. Open Filament Database GTIN index (MIT, static JSON).
+3. Web search fallback (Brave HTML / DuckDuckGo) that opens candidate product
+   pages and parses JSON-LD Product data whose GTIN matches the scanned code.
 """
 import asyncio
+import html
 import json
 import re
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
 from backend.app.core.permissions import Permission
@@ -21,14 +23,19 @@ from backend.app.models.user import User
 router = APIRouter(prefix="/inventory", tags=["inventory-barcode"])
 
 OFDB_BASE = "https://api.openfilamentdatabase.org/api/v1"
-CACHE_FILE = Path("/app/data/.ofdb-gtin-cache.json")
-CACHE_TTL = 6 * 3600  # re-check disk/remote at most every 6h
+OFDB_CACHE_FILE = Path("/app/data/.ofdb-gtin-cache.json")
+ALIAS_FILE = Path("/app/data/.barcode-aliases.json")
+WEB_CACHE_FILE = Path("/app/data/.barcode-web-cache.json")
+CACHE_TTL = 6 * 3600
 DISK_MAX_AGE = 24 * 3600
-USER_AGENT = "Bambuddy/1.4.1 (+https://bambuddy.ecemaker.space)"
+WEB_CACHE_TTL = 24 * 3600
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+SEARCH_UA = USER_AGENT
 
 _gtin_data = None
 _gtin_loaded_at = 0.0
 _gtin_lock = asyncio.Lock()
+_web_lock = asyncio.Lock()
 _variant_cache = {}
 
 EFFECT_RULES = (
@@ -47,21 +54,62 @@ EFFECT_RULES = (
     ("clear", "translucent"),
 )
 
+MATERIALS = (
+    "PETG-CF", "PETG-HF", "PLA-CF", "PLA+", "PCTG", "PEEK",
+    "PLA", "PETG", "ABS", "ASA", "TPU", "PC", "PA", "PVA", "HIPS", "PE",
+)
+COLOR_HEX = {
+    "white": "FFFFFFFF", "black": "000000FF", "gray": "808080FF",
+    "grey": "808080FF", "silver": "C0C0C0FF", "red": "FF0000FF",
+    "blue": "0000FFFF", "green": "00AA00FF", "yellow": "FFFF00FF",
+    "orange": "FFA500FF", "purple": "800080FF", "pink": "FFC0CBFF",
+    "brown": "8B4513FF", "natural": "F5F5DCFF", "clear": "FFFFFFCC",
+    "transparent": "FFFFFFCC",
+}
+SKIP_DOMAINS = (
+    "search.brave.com", "brave.com", "duckduckgo.com", "youtube.com",
+    "youtu.be", "reddit.com", "facebook.com", "twitter.com", "x.com",
+    "instagram.com", "pinterest.com", "linkedin.com", "wikipedia.org",
+    "google.com", "bing.com",
+)
+
 
 def _fetch_json(url):
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
-    )
+    req = urllib.request.Request(url, headers={"User-Agent": SEARCH_UA, "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=40) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
+def _fetch_text(url, timeout=20, max_bytes=2_500_000):
+    req = urllib.request.Request(url, headers={"User-Agent": SEARCH_UA, "Accept": "text/html,application/xhtml+xml"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read(max_bytes).decode("utf-8", errors="replace")
+
+
+def _read_json_file(path, default):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, type(default)) else default
+    except Exception:  # noqa: BLE001
+        return default
+
+
+def _write_json_file(path, data):
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        tmp.replace(path)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _read_cache_file():
     try:
-        st = CACHE_FILE.stat()
-        with open(CACHE_FILE, encoding="utf-8") as fh:
-            data = json.load(fh)
+        st = OFDB_CACHE_FILE.stat()
+        data = _read_json_file(OFDB_CACHE_FILE, {})
         if isinstance(data, dict) and isinstance(data.get("codes"), dict):
             return data, st.st_mtime
     except Exception:  # noqa: BLE001
@@ -70,14 +118,7 @@ def _read_cache_file():
 
 
 def _write_cache_file(data):
-    try:
-        CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = CACHE_FILE.with_suffix(".tmp")
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(data, fh)
-        tmp.replace(CACHE_FILE)
-    except Exception:  # noqa: BLE001
-        pass
+    _write_json_file(OFDB_CACHE_FILE, data)
 
 
 async def _get_gtin_index():
@@ -127,8 +168,12 @@ def normalize_gtin(raw):
     if not code:
         raise HTTPException(400, "barcode is required")
     if len(code) == 12:
-        code = "0" + code  # UPC-A -> EAN-13
-    elif len(code) == 14 and code.startswith("0"):
+        total = sum(int(ch) * (3 if i % 2 == 0 else 1) for i, ch in enumerate(code[:11]))
+        if (10 - total % 10) % 10 != int(code[11]):
+            raise HTTPException(400, "invalid UPC-A check digit")
+        code13 = "0" + code
+        return code13, "0" + code13
+    if len(code) == 14 and code.startswith("0"):
         code = code[1:]
     if len(code) == 13:
         total = sum(int(ch) * (1 if i % 2 == 0 else 3) for i, ch in enumerate(code[:12]))
@@ -200,6 +245,364 @@ def build_suggestion(entry, detail):
     }
 
 
+# ── Local aliases ────────────────────────────────────────────────────────────
+
+ALIAS_FIELDS = (
+    "brand", "material", "subtype", "color_name", "rgba", "effect_type",
+    "label_weight", "core_weight", "cost_per_kg", "note", "category",
+    "storage_location", "material_number",
+)
+
+
+def _load_aliases():
+    data = _read_json_file(ALIAS_FILE, {})
+    return data if isinstance(data, dict) else {}
+
+
+def _clean_alias_product(data):
+    product = {}
+    for key in ALIAS_FIELDS:
+        value = data.get(key)
+        if key in ("label_weight", "core_weight"):
+            try:
+                value = int(value) if value not in (None, "") else (1000 if key == "label_weight" else 250)
+            except (TypeError, ValueError):
+                value = 1000 if key == "label_weight" else 250
+        elif key == "cost_per_kg":
+            try:
+                value = float(value) if value not in (None, "") else None
+            except (TypeError, ValueError):
+                value = None
+        elif isinstance(value, str):
+            value = value.strip() or None
+        product[key] = value
+    if not product.get("material"):
+        raise HTTPException(400, "material is required")
+    rgba = re.sub(r"[^0-9A-Fa-f]", "", str(product.get("rgba") or "")).upper()
+    if len(rgba) == 6:
+        rgba += "FF"
+    if not re.fullmatch(r"[0-9A-F]{8}", rgba):
+        rgba = "FFFFFFFF"
+    product["rgba"] = rgba
+    return product
+
+
+# ── Web search fallback ──────────────────────────────────────────────────────
+
+def _extract_links(page):
+    links = []
+    seen = set()
+    for raw in re.findall(r'href=["\']([^"\']+)["\']', page):
+        href = html.unescape(raw)
+        if href.startswith("//"):
+            href = "https:" + href
+        if "duckduckgo.com/l/?uddg=" in href:
+            try:
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
+                href = qs.get("uddg", [""])[0]
+            except Exception:  # noqa: BLE001
+                continue
+        if not href.startswith("http"):
+            continue
+        low = href.lower()
+        if any(dom in low for dom in SKIP_DOMAINS):
+            continue
+        if low.endswith((".css", ".js", ".png", ".jpg", ".svg", ".ico")):
+            continue
+        if href in seen:
+            continue
+        seen.add(href)
+        links.append(href)
+    return links
+
+
+def _walk_json(obj):
+    if isinstance(obj, dict):
+        yield obj
+        for value in obj.values():
+            yield from _walk_json(value)
+    elif isinstance(obj, list):
+        for item in obj:
+            yield from _walk_json(item)
+
+
+def _find_jsonld_products(page):
+    products = []
+    for match in re.finditer(
+        r'<script[^>]*type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+        page, re.S | re.I,
+    ):
+        raw = match.group(1).strip()
+        raw = re.sub(r"^\s*<!--|-->\s*$", "", raw)
+        data = None
+        try:
+            data = json.loads(raw)
+        except Exception:  # noqa: BLE001
+            try:
+                data = json.loads(html.unescape(raw))
+            except Exception:  # noqa: BLE001
+                data = None
+        if data is None:
+            continue
+        for node in _walk_json(data):
+            if not isinstance(node, dict):
+                continue
+            types = node.get("@type")
+            types = types if isinstance(types, list) else [types]
+            type_names = {str(t).lower() for t in types if t}
+            if "product" in type_names or any(k in node for k in ("gtin", "gtin13", "gtin12", "gtin14")):
+                products.append(node)
+    return products
+
+
+def _meta_title(page):
+    for pattern in (
+        r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)["\']',
+        r'<title[^>]*>(.*?)</title>',
+    ):
+        match = re.search(pattern, page, re.S | re.I)
+        if match:
+            return html.unescape(re.sub(r"\s+", " ", match.group(1))).strip()
+    return ""
+
+
+def _strip_tags(text):
+    return html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text)))
+
+
+def _parse_material(*texts):
+    joined = " ".join(t for t in texts if t)
+    for material in MATERIALS:
+        if re.search(r"\b" + re.escape(material) + r"\b", joined, re.I):
+            return material
+    return ""
+
+
+def _parse_weight(title):
+    match = re.search(r"(\d+(?:\.\d+)?)\s*kg\b", title, re.I)
+    if match:
+        try:
+            return int(round(float(match.group(1)) * 1000))
+        except ValueError:
+            pass
+    match = re.search(r"(\d+(?:\.\d+)?)\s*g\b", title, re.I)
+    if match:
+        try:
+            return int(round(float(match.group(1))))
+        except ValueError:
+            pass
+    return 1000
+
+
+def _parse_color(title, brand, material):
+    text = title or ""
+    for token in (brand or "", material or ""):
+        if token:
+            text = re.sub(r"\b" + re.escape(token) + r"\b", " ", text, flags=re.I)
+    text = re.sub(r"[™®]", " ", text)
+    text = re.sub(r"\b\d+(?:\.\d+)?\s*(?:mm|kg|g)\b", " ", text, flags=re.I)
+    text = re.sub(r"\b\d+\s*[-~x]\s*\d+\b", " ", text, flags=re.I)
+    stop = {
+        "filament", "spool", "3d", "printer", "printing", "high", "speed",
+        "refill", "with", "and", "for", "the", "new", "edition", "kg", "mm",
+        "polymaker", "bambu", "lab", "labs", "gigaparts", "3dprima", "prima",
+    }
+    words = []
+    for token in re.findall(r"[A-Za-z][A-Za-z/+.-]*", text):
+        if token.lower() in stop:
+            continue
+        words.append(token)
+        if len(words) >= 3:
+            break
+    return " ".join(words) or None
+
+
+def _parse_brand(title, node):
+    brand = node.get("brand") if isinstance(node, dict) else None
+    if isinstance(brand, dict):
+        brand = brand.get("name")
+    elif isinstance(brand, list) and brand:
+        first = brand[0]
+        brand = first.get("name") if isinstance(first, dict) else first
+    brand = str(brand).strip() if brand else None
+    if brand and brand.lower() == "polymaker":
+        brand = "Polymaker"
+    if not brand and title:
+        for known in ("Polymaker", "Bambu Lab", "eSun", "Sunlu", "Creality", "Prusa", "Anycubic", "Elegoo", "Overture", "Hatchbox", "3D Fuel"):
+            if known.lower() in title.lower():
+                brand = known
+                break
+    return brand
+
+
+def _parse_mpn(node, page):
+    if isinstance(node, dict):
+        value = node.get("mpn")
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    plain = _strip_tags(page[:400000])
+    match = re.search(
+        r"(?:Hersteller\s*Nr\.?|MPN|Mfr\.?\s*Part\s*(?:Number|No\.?)|"
+        r"Manufacturer\s*(?:Part\s*)?(?:Number|No\.?)|Artikelnr\.?|Item\s*No\.?)\s*[:#]?\s*([A-Z0-9][A-Z0-9._/-]{2,})",
+        plain, re.I,
+    )
+    if match:
+        return match.group(1)
+    if isinstance(node, dict):
+        for key in ("sku", "productID", "identifier"):
+            value = node.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return None
+
+
+def _suggestion_from_page(ean, url, page):
+    products = _find_jsonld_products(page)
+    match_node = None
+    for node in products:
+        for key in ("gtin", "gtin13", "gtin12", "gtin14", "gtin8"):
+            value = str(node.get(key) or "").strip()
+            if value and (value == ean or value.zfill(13) == ean.zfill(13) or value.zfill(14) == ean.zfill(14)):
+                match_node = node
+                break
+        if match_node:
+            break
+    node = match_node or (products[0] if products and ean in page else None)
+    if node is None and ean not in page:
+        return None
+    title = str(node.get("name") or "").strip() if isinstance(node, dict) else ""
+    if not title:
+        title = _meta_title(page)
+    if not title:
+        return None
+    brand = _parse_brand(title, node)
+    material = _parse_material(title, _meta_title(page))
+    if isinstance(node, dict) and node.get("material"):
+        material = _parse_material(str(node.get("material")), title) or material
+    if not material:
+        material = "PLA"
+    color = None
+    if isinstance(node, dict):
+        color = node.get("color")
+        if isinstance(color, dict):
+            color = color.get("name")
+    if not color or not isinstance(color, str):
+        color = _parse_color(title, brand, material)
+    weight = _parse_weight(title) or 1000
+    mpn = _parse_mpn(node, page)
+    rgba = "FFFFFFFF"
+    if color:
+        for word in re.findall(r"[A-Za-z]+", color.lower()):
+            if word in COLOR_HEX:
+                rgba = COLOR_HEX[word]
+                break
+    host = urllib.parse.urlparse(url).hostname or "web"
+    subtype = None
+    low = title.lower()
+    for needle, label in (
+        ("high speed", "High Speed"), ("highspeed", "High Speed"),
+        ("matte", "Matte"), ("silk", "Silk"), ("basic", "Basic"),
+        ("tough", "Tough"), ("support", "Support"),
+    ):
+        if needle in low:
+            subtype = label
+            break
+    note = f"EAN: {ean} | Web lookup: {title} — {host}"
+    return {
+        "gtin": ean,
+        "brand": brand,
+        "material": material,
+        "subtype": subtype,
+        "color_name": color,
+        "rgba": rgba,
+        "effect_type": infer_effect(title, subtype),
+        "label_weight": weight,
+        "core_weight": 250,
+        "cost_per_kg": None,
+        "note": note[:480],
+        "material_number": mpn,
+        "filament_name": title,
+        "variant_name": color,
+        "diameter": 1.75 if "1.75" in title else None,
+        "article_number": mpn,
+        "ofdb_href": None,
+        "candidate_url": url,
+        "title": title,
+        "source": f"Web search ({host})",
+        "needs_review": True,
+    }
+
+
+def _web_lookup_sync(ean):
+    queries = [f'"{ean}" filament', f'"{ean}"']
+    links = []
+    for query in queries:
+        encoded = urllib.parse.quote_plus(query)
+        for engine in (
+            f"https://search.brave.com/search?q={encoded}",
+            f"https://html.duckduckgo.com/html/?q={encoded}",
+        ):
+            try:
+                page = _fetch_text(engine)
+            except Exception:  # noqa: BLE001
+                continue
+            found = _extract_links(page)
+            if found:
+                links = found
+                break
+        if links:
+            break
+    if not links:
+        return []
+    seen_hosts = set()
+    checked = 0
+    results = []
+    for url in links:
+        if checked >= 5:
+            break
+        host = urllib.parse.urlparse(url).hostname or ""
+        if not host:
+            continue
+        checked += 1
+        try:
+            page = _fetch_text(url, timeout=15)
+        except Exception:  # noqa: BLE001
+            continue
+        suggestion = _suggestion_from_page(ean, url, page)
+        if suggestion:
+            if host not in seen_hosts or len(results) < 2:
+                results.append(suggestion)
+                seen_hosts.add(host)
+            if len(results) >= 3:
+                break
+    return results
+
+
+async def _web_lookup(ean):
+    cache = await asyncio.to_thread(_read_json_file, WEB_CACHE_FILE, {})
+    if not isinstance(cache, dict):
+        cache = {}
+    entry = cache.get(ean)
+    now = time.time()
+    if isinstance(entry, dict) and now - float(entry.get("ts") or 0) < WEB_CACHE_TTL:
+        return entry.get("matches") or []
+    async with _web_lock:
+        entry = cache.get(ean)
+        if isinstance(entry, dict) and time.time() - float(entry.get("ts") or 0) < WEB_CACHE_TTL:
+            return entry.get("matches") or []
+        try:
+            matches = await asyncio.to_thread(_web_lookup_sync, ean)
+        except Exception:  # noqa: BLE001
+            matches = []
+        if matches:
+            cache = await asyncio.to_thread(_read_json_file, WEB_CACHE_FILE, {})
+            if not isinstance(cache, dict):
+                cache = {}
+            cache[ean] = {"ts": time.time(), "matches": matches}
+            await asyncio.to_thread(_write_json_file, WEB_CACHE_FILE, cache)
+        return matches
+
+
 @router.get("/barcode-lookup")
 async def barcode_lookup(
     gtin: str = Query(..., description="EAN-13 or UPC-A barcode from the filament box"),
@@ -207,6 +610,18 @@ async def barcode_lookup(
 ):
     """Resolve a scanned barcode to filament product details."""
     ean13, index_key = normalize_gtin(gtin)
+
+    # 1. Confirmed local alias (fastest, user-verified)
+    aliases = await asyncio.to_thread(_load_aliases)
+    alias = aliases.get(ean13)
+    if isinstance(alias, dict) and isinstance(alias.get("product"), dict):
+        product = dict(alias["product"])
+        product.setdefault("gtin", ean13)
+        product["source"] = "Saved local barcode alias"
+        product.setdefault("note", f"EAN: {ean13}")
+        return {"gtin": ean13, "found": True, "matches": [product], "database": "Local barcode alias"}
+
+    # 2. Open Filament Database
     index = await _get_gtin_index()
     entries = index.get("codes", {}).get(index_key) or []
     if not entries and index_key != ean13:
@@ -215,9 +630,30 @@ async def barcode_lookup(
     for entry in entries[:5]:
         detail = await _variant_detail(entry.get("href"))
         matches.append(build_suggestion(entry, detail))
-    return {
-        "gtin": ean13,
-        "found": bool(matches),
-        "matches": matches,
-        "database": "Open Filament Database",
-    }
+    if matches:
+        return {"gtin": ean13, "found": True, "matches": matches, "database": "Open Filament Database"}
+
+    # 3. Web search fallback (candidate pages must contain the scanned GTIN)
+    web_matches = await _web_lookup(ean13)
+    if web_matches:
+        return {"gtin": ean13, "found": True, "matches": web_matches, "database": "Web search fallback"}
+    return {"gtin": ean13, "found": False, "matches": [], "database": "Open Filament Database + web search"}
+
+
+@router.post("/barcode-alias")
+async def save_barcode_alias(
+    payload: dict = Body(...),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+):
+    """Remember a user-confirmed EAN -> product mapping for future scans."""
+    ean13, _key = normalize_gtin(payload.get("ean"))
+    raw_product = payload.get("product")
+    if not isinstance(raw_product, dict):
+        raise HTTPException(400, "product is required")
+    product = _clean_alias_product(raw_product)
+    product["note"] = product.get("note") or f"EAN: {ean13}"
+    source = str(payload.get("source") or "Saved local barcode alias")[:200]
+    aliases = await asyncio.to_thread(_load_aliases)
+    aliases[ean13] = {"product": product, "source": source, "saved_at": time.time()}
+    await asyncio.to_thread(_write_json_file, ALIAS_FILE, aliases)
+    return {"ean": ean13, "saved": True}
