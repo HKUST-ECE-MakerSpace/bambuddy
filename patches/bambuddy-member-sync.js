@@ -58,9 +58,9 @@
       if (existing) existing.remove();
       return;
     }
-    /* Keep Add User + Sync Members grouped tightly on the right. */
-    addBtn.style.marginLeft = 'auto';
-    if (existing && existing.previousElementSibling === addBtn) {
+    /* Same layout as the Inventory toolbar: group buttons tightly on the
+     * right, with Sync Members immediately to the LEFT of Add User. */
+    if (existing && existing.nextElementSibling === addBtn) {
       if (existing.dataset.label !== label && !existing.dataset.busy) {
         existing.dataset.label = label;
         existing.innerHTML = ICON_SVG + label;
@@ -75,10 +75,11 @@
     btn.removeAttribute('disabled');
     btn.dataset.label = label;
     btn.setAttribute('title', 'Create Bambuddy accounts for signups users with card access');
-    btn.style.marginLeft = '0.5rem';
+    btn.style.marginLeft = 'auto';
+    btn.style.marginRight = '0.5rem';
     btn.innerHTML = ICON_SVG + label;
     btn.addEventListener('click', onClick);
-    addBtn.parentNode.insertBefore(btn, addBtn.nextSibling);
+    addBtn.parentNode.insertBefore(btn, addBtn);
   }
 
   async function onClick(ev) {
