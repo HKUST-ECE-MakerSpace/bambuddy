@@ -14127,6 +14127,10 @@ app = FastAPI(
     description="Archive and manage Bambu Lab 3MF files",
     version=APP_VERSION,
     lifespan=lifespan,
+    # Production hardening: do not expose interactive API docs/schema publicly.
+    docs_url="/docs" if app_settings.debug else None,
+    redoc_url="/redoc" if app_settings.debug else None,
+    openapi_url="/openapi.json" if app_settings.debug else None,
 )
 
 # Added first so it sits innermost, next to the routes: a refused header's value
