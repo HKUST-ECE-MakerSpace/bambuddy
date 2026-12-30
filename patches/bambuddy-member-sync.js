@@ -58,7 +58,8 @@
       if (existing) existing.remove();
       return;
     }
-    const label = labelText();
+    /* Keep Add User + Sync Members grouped tightly on the right. */
+    addBtn.style.marginLeft = 'auto';
     if (existing && existing.previousElementSibling === addBtn) {
       if (existing.dataset.label !== label && !existing.dataset.busy) {
         existing.dataset.label = label;
