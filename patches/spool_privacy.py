@@ -178,7 +178,7 @@ async def list_privacy(
 ):
     """Admin view of spool privacy settings and available groups."""
     await ensure_privacy_table(db)
-    groups = [(await db.execute(select(Group).order_by(Group.name))).scalars().all()]
+    groups = (await db.execute(select(Group).order_by(Group.name))).scalars().all()
     spools = (await db.execute(select(Spool).where(Spool.archived_at.is_(None)).order_by(Spool.id))).scalars().all()
     prow = {}
     for spool_id, is_private, owner_group_id in (
