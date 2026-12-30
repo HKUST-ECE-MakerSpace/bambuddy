@@ -35,6 +35,7 @@ from backend.app.api.routes import (
     archives,
     auth,
     barcode_scan,
+    spool_privacy,
     member_sync,
     bug_report,
     bulk,
@@ -14669,6 +14670,7 @@ app.include_router(filaments.router, prefix=app_settings.api_prefix)
 app.include_router(finance.router, prefix=app_settings.api_prefix)
 app.include_router(inventory.router, prefix=app_settings.api_prefix)
 app.include_router(barcode_scan.router, prefix=app_settings.api_prefix)
+app.include_router(spool_privacy.router, prefix=app_settings.api_prefix)
 app.include_router(member_sync.router, prefix=app_settings.api_prefix)
 app.include_router(labels.router, prefix=app_settings.api_prefix)
 app.include_router(project_labels.router, prefix=app_settings.api_prefix)

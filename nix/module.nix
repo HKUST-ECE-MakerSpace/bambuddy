@@ -170,6 +170,9 @@ in
         # Local patch: filament barcode scanner on the Inventory page
         # (Open Filament Database lookup endpoint + injected UI/static files).
         "${cfg.stateDir}/patches/barcode_scan.py:/app/backend/app/api/routes/barcode_scan.py:ro"
+        # Local patch: group-scoped private filament (spool privacy API + UI).
+        "${cfg.stateDir}/patches/spool_privacy.py:/app/backend/app/api/routes/spool_privacy.py:ro"
+        "${cfg.stateDir}/patches/inventory.py:/app/backend/app/api/routes/inventory.py:ro"
         # Local patch: admin-only "Sync Members" button on Settings -> Users,
         # creates missing accounts from MakerSpace signups card-access users.
         "${cfg.stateDir}/patches/member_sync.py:/app/backend/app/api/routes/member_sync.py:ro"
@@ -179,6 +182,7 @@ in
         # static files; other root files fall through to the SPA catch-all.
         "${cfg.stateDir}/patches/bambuddy-scan.js:/app/static/assets/bambuddy-scan.js:ro"
         "${cfg.stateDir}/patches/bambuddy-member-sync.js:/app/static/assets/bambuddy-member-sync.js:ro"
+        "${cfg.stateDir}/patches/bambuddy-private.js:/app/static/assets/bambuddy-private.js:ro"
         "${cfg.stateDir}/patches/zxing.min.js:/app/static/assets/bambuddy-zxing.min.js:ro"
       ];
       environment = {
@@ -251,6 +255,9 @@ in
       "r ${cfg.stateDir}/patches/main.py"
       "r ${cfg.stateDir}/patches/print_queue.py"
       "r ${cfg.stateDir}/patches/barcode_scan.py"
+      "r ${cfg.stateDir}/patches/spool_privacy.py"
+      "r ${cfg.stateDir}/patches/inventory.py"
+      "r ${cfg.stateDir}/patches/bambuddy-private.js"
       "r ${cfg.stateDir}/patches/index.html"
       "r ${cfg.stateDir}/patches/bambuddy-scan.js"
       "r ${cfg.stateDir}/patches/bambuddy-member-sync.js"
@@ -264,6 +271,9 @@ in
       "C ${cfg.stateDir}/patches/printer_models.py 0644 root root - ${../patches/printer_models.py}"
       "C ${cfg.stateDir}/patches/main.py 0644 root root - ${../patches/main.py}"
       "C ${cfg.stateDir}/patches/barcode_scan.py 0644 root root - ${../patches/barcode_scan.py}"
+      "C ${cfg.stateDir}/patches/spool_privacy.py 0644 root root - ${../patches/spool_privacy.py}"
+      "C ${cfg.stateDir}/patches/inventory.py 0644 root root - ${../patches/inventory.py}"
+      "C ${cfg.stateDir}/patches/bambuddy-private.js 0644 root root - ${../patches/bambuddy-private.js}"
       "C ${cfg.stateDir}/patches/index.html 0644 root root - ${../patches/index.html}"
       "C ${cfg.stateDir}/patches/bambuddy-scan.js 0644 root root - ${../patches/bambuddy-scan.js}"
       "C ${cfg.stateDir}/patches/bambuddy-member-sync.js 0644 root root - ${../patches/bambuddy-member-sync.js}"

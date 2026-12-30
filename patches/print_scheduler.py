@@ -122,6 +122,7 @@ from backend.app.services.queue_todo import (
 )
 from backend.app.services.slot_nozzle import reports_two_nozzles
 from backend.app.services.smart_plug_manager import is_monitor_only, publish_plug_state, smart_plug_manager
+from backend.app.api.routes.spool_privacy import blocked_private_tray_ids, private_tray_hold_message
 from backend.app.services.spool_assignment_notifications import (
     _global_tray_from_assignment,
     _slot_label_from_global_tray,
@@ -6234,12 +6235,14 @@ class PrintScheduler:
         matcher, which skips blocked trays, choose again.
         """
         scope = await self._creator_filament_scope(db, item.created_by_id)
-        if scope.is_unrestricted:
-            return False
         status = printer_manager.get_status(printer_id)
         if not status:
             return False
-        blocked = scope.blocked_tray_ids(self._build_loaded_filaments(status))
+        loaded = self._build_loaded_filaments(status)
+        blocked = set() if scope.is_unrestricted else set(scope.blocked_tray_ids(loaded))
+        blocked |= await blocked_private_tray_ids(db, item.created_by_id, printer_id, status)
+        if not blocked:
+            return False
         return any(_is_tray_id(tray) and tray in blocked for tray in stored_mapping)
 
     async def _sent_feeds(
@@ -6356,10 +6359,11 @@ class PrintScheduler:
           tray the printer doesn't report loaded counts as such a slot.
         """
         scope = await self._creator_filament_scope(db, item.created_by_id)
-        if scope.is_unrestricted:
-            return None
         status = printer_manager.get_status(printer_id)
         if not status:
+            return None
+        private_blocked = await blocked_private_tray_ids(db, item.created_by_id, printer_id, status)
+        if scope.is_unrestricted and not private_blocked:
             return None
         mapping: list | None = None
         if item.ams_mapping:
@@ -6371,11 +6375,21 @@ class PrintScheduler:
                 mapping = None
         feeds_external, feeds_mapping = await self._sent_feeds(db, printer_id, item, status, mapping)
         loaded = self._build_loaded_filaments(status)
+        used_private = {t for t in mapping or [] if _is_tray_id(t) and t in private_blocked}
+        if used_private:
+            return private_tray_hold_message(used_private, loaded)
+        if feeds_external and private_blocked:
+            ext_private = {
+                t for t in private_blocked
+                if any(f.get("global_tray_id") == t and f.get("is_external") for f in loaded)
+            }
+            if ext_private:
+                return private_tray_hold_message(ext_private, loaded)
         if feeds_external and (external := self._blocked_external(scope, loaded, status, mapping)):
             return spool_hold_message(external)
         if not feeds_mapping:
             return None
-        blocked_ids = scope.blocked_tray_ids(loaded)
+        blocked_ids = set() if scope.is_unrestricted else set(scope.blocked_tray_ids(loaded))
         used = {t for t in mapping or [] if _is_tray_id(t) and t in blocked_ids}
         if used:
             return spool_hold_message(tray for tray in loaded if tray["global_tray_id"] in used)
@@ -7109,8 +7123,9 @@ class PrintScheduler:
         # A spool its creator may not use isn't one the job could print from,
         # so the message doesn't offer it (#3522).
         scope = await self._creator_filament_scope(db, item.created_by_id)
-        if not scope.is_unrestricted:
-            blocked_ids = scope.blocked_tray_ids(loaded)
+        blocked_ids = set() if scope.is_unrestricted else set(scope.blocked_tray_ids(loaded))
+        blocked_ids |= await blocked_private_tray_ids(db, item.created_by_id, printer_id, status)
+        if blocked_ids:
             loaded = [f for f in loaded if f["global_tray_id"] not in blocked_ids]
         if not required or not loaded:
             # Both were non-empty moments ago or the matcher could not have run.
@@ -7256,10 +7271,10 @@ class PrintScheduler:
         # Trays holding a filament the job's creator may not print with
         # (#3522) are never matched: the job takes another tray or waits.
         filament_scope = await self._creator_filament_scope(db, item.created_by_id)
-        if not filament_scope.is_unrestricted:
-            blocked_trays = filament_scope.blocked_tray_ids(loaded_filaments)
-            if blocked_trays:
-                loaded_filaments = [f for f in loaded_filaments if f["global_tray_id"] not in blocked_trays]
+        blocked_trays = set() if filament_scope.is_unrestricted else set(filament_scope.blocked_tray_ids(loaded_filaments))
+        blocked_trays |= await blocked_private_tray_ids(db, item.created_by_id, printer_id, status)
+        if blocked_trays:
+            loaded_filaments = [f for f in loaded_filaments if f["global_tray_id"] not in blocked_trays]
         if not loaded_filaments:
             logger.debug("No filaments loaded on printer %s", printer_id)
             return None
