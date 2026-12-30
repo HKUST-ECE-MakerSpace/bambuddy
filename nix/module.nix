@@ -162,6 +162,7 @@ in
         # Python modules.
         "${cfg.stateDir}/patches/bambu_tunnel.py:/app/backend/app/services/bambu_tunnel.py:ro"
         "${cfg.stateDir}/patches/print_scheduler.py:/app/backend/app/services/print_scheduler.py:ro"
+        "${cfg.stateDir}/patches/print_queue.py:/app/backend/app/api/routes/print_queue.py:ro"
         "${cfg.stateDir}/patches/printer_manager.py:/app/backend/app/services/printer_manager.py:ro"
         "${cfg.stateDir}/patches/bambu_mqtt.py:/app/backend/app/services/bambu_mqtt.py:ro"
         "${cfg.stateDir}/patches/printer_models.py:/app/backend/app/utils/printer_models.py:ro"
@@ -248,6 +249,7 @@ in
       # tmpfiles type C skips an existing file whose mtime equals the store
       # source (both epoch), so remove old copies first to force refresh.
       "r ${cfg.stateDir}/patches/main.py"
+      "r ${cfg.stateDir}/patches/print_queue.py"
       "r ${cfg.stateDir}/patches/barcode_scan.py"
       "r ${cfg.stateDir}/patches/index.html"
       "r ${cfg.stateDir}/patches/bambuddy-scan.js"
@@ -256,6 +258,7 @@ in
       "r ${cfg.stateDir}/patches/zxing.min.js"
       "C ${cfg.stateDir}/patches/bambu_tunnel.py 0644 root root - ${../patches/bambu_tunnel.py}"
       "C ${cfg.stateDir}/patches/print_scheduler.py 0644 root root - ${../patches/print_scheduler.py}"
+      "C ${cfg.stateDir}/patches/print_queue.py 0644 root root - ${../patches/print_queue.py}"
       "C ${cfg.stateDir}/patches/printer_manager.py 0644 root root - ${../patches/printer_manager.py}"
       "C ${cfg.stateDir}/patches/bambu_mqtt.py 0644 root root - ${../patches/bambu_mqtt.py}"
       "C ${cfg.stateDir}/patches/printer_models.py 0644 root root - ${../patches/printer_models.py}"
