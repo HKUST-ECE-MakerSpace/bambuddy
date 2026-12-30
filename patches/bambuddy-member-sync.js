@@ -60,6 +60,7 @@
     }
     /* Same layout as the Inventory toolbar: group buttons tightly on the
      * right, with Sync Members immediately to the LEFT of Add User. */
+    const label = labelText();
     if (existing && existing.nextElementSibling === addBtn) {
       if (existing.dataset.label !== label && !existing.dataset.busy) {
         existing.dataset.label = label;
