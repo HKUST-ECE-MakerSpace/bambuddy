@@ -169,10 +169,15 @@ in
         # Local patch: filament barcode scanner on the Inventory page
         # (Open Filament Database lookup endpoint + injected UI/static files).
         "${cfg.stateDir}/patches/barcode_scan.py:/app/backend/app/api/routes/barcode_scan.py:ro"
+        # Local patch: admin-only "Sync Members" button on Settings -> Users,
+        # creates missing accounts from MakerSpace signups card-access users.
+        "${cfg.stateDir}/patches/member_sync.py:/app/backend/app/api/routes/member_sync.py:ro"
+        "/var/lib/private/signups/users:/signups/users:ro"
         "${cfg.stateDir}/patches/index.html:/app/static/index.html:ro"
         # Mount under /assets: only /assets (plus img/icons/fonts) is served as
         # static files; other root files fall through to the SPA catch-all.
         "${cfg.stateDir}/patches/bambuddy-scan.js:/app/static/assets/bambuddy-scan.js:ro"
+        "${cfg.stateDir}/patches/bambuddy-member-sync.js:/app/static/assets/bambuddy-member-sync.js:ro"
         "${cfg.stateDir}/patches/zxing.min.js:/app/static/assets/bambuddy-zxing.min.js:ro"
       ];
       environment = {
@@ -180,6 +185,7 @@ in
         PORT = toString cfg.port;
         PUID = toString cfg.uid;
         PGID = toString cfg.gid;
+        SIGNUPS_USERS_DIR = "/signups/users";
       };
     };
 
@@ -245,6 +251,8 @@ in
       "r ${cfg.stateDir}/patches/barcode_scan.py"
       "r ${cfg.stateDir}/patches/index.html"
       "r ${cfg.stateDir}/patches/bambuddy-scan.js"
+      "r ${cfg.stateDir}/patches/bambuddy-member-sync.js"
+      "r ${cfg.stateDir}/patches/member_sync.py"
       "r ${cfg.stateDir}/patches/zxing.min.js"
       "C ${cfg.stateDir}/patches/bambu_tunnel.py 0644 root root - ${../patches/bambu_tunnel.py}"
       "C ${cfg.stateDir}/patches/print_scheduler.py 0644 root root - ${../patches/print_scheduler.py}"
@@ -255,6 +263,8 @@ in
       "C ${cfg.stateDir}/patches/barcode_scan.py 0644 root root - ${../patches/barcode_scan.py}"
       "C ${cfg.stateDir}/patches/index.html 0644 root root - ${../patches/index.html}"
       "C ${cfg.stateDir}/patches/bambuddy-scan.js 0644 root root - ${../patches/bambuddy-scan.js}"
+      "C ${cfg.stateDir}/patches/bambuddy-member-sync.js 0644 root root - ${../patches/bambuddy-member-sync.js}"
+      "C ${cfg.stateDir}/patches/member_sync.py 0644 root root - ${../patches/member_sync.py}"
       "C ${cfg.stateDir}/patches/zxing.min.js 0644 root root - ${../patches/zxing.min.js}"
     ]
     ++ lib.optionals cfg.bambuStudioWeb.enable [
