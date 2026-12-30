@@ -86,7 +86,7 @@ in
       };
       image = lib.mkOption {
         type = lib.types.str;
-        default = "lscr.io/linuxserver/bambustudio:latest";
+        default = "lscr.io/linuxserver/bambustudio@sha256:249ce317403dae972aa567d92472ab04dae87e057cfbe62c6d8b262e08ba72c1";
         description = "Bambu Studio web-GUI container image.";
       };
       port = lib.mkOption {
