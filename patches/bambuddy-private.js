@@ -44,12 +44,19 @@
     for (const container of candidates) {
       if (!container.classList.contains('sm:flex-row')) continue;
       if (!container.querySelector('h1')) continue;
-      const buttons = Array.from(container.querySelectorAll('button')).filter((b) => b.id !== BTN_ID);
+      const buttons = Array.from(container.querySelectorAll('button')).filter((b) => b.id !== BTN_ID && b.id !== 'bb-scan-toolbar-btn');
       if (buttons.length < 4) continue;
       const addBtn = buttons[buttons.length - 1];
       const toolbar = addBtn.parentElement;
       if (!toolbar || !container.contains(toolbar)) continue;
-      return { toolbar, addBtn };
+      return { container, toolbar, addBtn };
+    }
+    for (const b of document.querySelectorAll('button')) {
+      if (b.id === BTN_ID || b.id === 'bb-scan-toolbar-btn') continue;
+      const t = (b.textContent || '').trim().toLowerCase();
+      if (t === 'add spool' || t.includes('add spool') || t.includes('新增耗材') || t.includes('添加耗材')) {
+        return { container: b.parentElement, toolbar: b.parentElement, addBtn: b };
+      }
     }
     return null;
   }
