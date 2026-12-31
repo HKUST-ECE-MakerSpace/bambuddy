@@ -34,6 +34,7 @@ from backend.app.core.db_dialect import upsert_setting
 from backend.app.core.permissions import Permission
 from backend.app.api.routes.spool_privacy import (
     blocked_spool_ids_for_user,
+    can_user_manage_spool,
     can_user_use_spool,
     visible_spool_clause,
 )
@@ -1749,7 +1750,7 @@ async def get_spool(
     """Get a single spool with k_profiles."""
     result = await db.execute(select(Spool).options(*spool_response_loads()).where(Spool.id == spool_id))
     spool = result.scalar_one_or_none()
-    if not spool or not await can_user_use_spool(db, current_user, spool.id):
+    if not spool:
         raise HTTPException(404, "Spool not found")
     return spool
 
@@ -1884,7 +1885,7 @@ async def update_spool(
     current_user: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Update a spool."""
-    if not await can_user_use_spool(db, current_user, spool_id):
+    if not await can_user_manage_spool(db, current_user, spool_id):
         raise HTTPException(404, "Spool not found")
     result = await db.execute(select(Spool).where(Spool.id == spool_id))
     spool = result.scalar_one_or_none()
@@ -1921,7 +1922,7 @@ async def delete_spool(
     current_user: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Hard delete a spool."""
-    if not await can_user_use_spool(db, current_user, spool_id):
+    if not await can_user_manage_spool(db, current_user, spool_id):
         raise HTTPException(404, "Spool not found")
     result = await db.execute(select(Spool).where(Spool.id == spool_id))
     spool = result.scalar_one_or_none()
@@ -1969,7 +1970,7 @@ async def archive_spool(
     current_user: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Soft-delete a spool by setting archived_at."""
-    if not await can_user_use_spool(db, current_user, spool_id):
+    if not await can_user_manage_spool(db, current_user, spool_id):
         raise HTTPException(404, "Spool not found")
 
     result = await db.execute(select(Spool).where(Spool.id == spool_id))
@@ -1993,7 +1994,7 @@ async def restore_spool(
     current_user: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Restore an archived spool."""
-    if not await can_user_use_spool(db, current_user, spool_id):
+    if not await can_user_manage_spool(db, current_user, spool_id):
         raise HTTPException(404, "Spool not found")
     result = await db.execute(select(Spool).where(Spool.id == spool_id))
     spool = result.scalar_one_or_none()
@@ -2627,7 +2628,7 @@ async def assign_spool(
 ):
     """Assign a spool to an AMS slot and auto-configure via MQTT."""
     if not await can_user_use_spool(db, current_user, data.spool_id):
-        raise HTTPException(403, "This filament is private to another group")
+        raise HTTPException(403, "This filament is private to another member")
     printer_scope.ensure(data.printer_id)
 
     # An API key (a SpoolBuddy client) has no signed-in user, so its owner's
