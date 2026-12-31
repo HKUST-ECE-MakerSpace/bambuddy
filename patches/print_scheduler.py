@@ -3998,11 +3998,7 @@ class PrintScheduler:
                     # given back would be on every pass. It waits with the
                     # filament named instead.
                     scope_held = False
-                    if (
-                        printer_id
-                        and item.use_ams is False
-                        and not (await self._creator_filament_scope(db, item.created_by_id)).is_unrestricted
-                    ):
+                    if printer_id and item.use_ams is False:
                         planned = await self._compute_ams_mapping_for_printer(db, printer_id, item)
                         if spool_reason := await self._blocked_external_spools(db, printer_id, item, planned):
                             printer_id = None
@@ -6325,15 +6321,28 @@ class PrintScheduler:
         count is ``_blocked_external``'s to say.
         """
         scope = await self._creator_filament_scope(db, item.created_by_id)
-        if scope.is_unrestricted:
-            return None
         status = printer_manager.get_status(printer_id)
         if not status:
+            return None
+        private_blocked = await blocked_private_tray_ids(db, item.created_by_id, printer_id, status)
+        if scope.is_unrestricted and not private_blocked:
             return None
         feeds_external, _ = await self._sent_feeds(db, printer_id, item, status, mapping)
         if not feeds_external:
             return None
-        blocked = self._blocked_external(scope, self._build_loaded_filaments(status), status, mapping)
+        loaded = self._build_loaded_filaments(status)
+        blocked = [] if scope.is_unrestricted else self._blocked_external(scope, loaded, status, mapping)
+        if private_blocked:
+            rack = TrayLayout.from_state(status).rack
+            named = {t for t in mapping or () if _is_tray_id(t) and _is_external_tray(t, True)} if rack else set()
+            seen = {spool.get("global_tray_id") for spool in blocked}
+            blocked.extend(
+                spool for spool in loaded
+                if spool.get("is_external")
+                and spool.get("global_tray_id") in private_blocked
+                and spool.get("global_tray_id") not in seen
+                and (not named or spool.get("global_tray_id") in named)
+            )
         return spool_hold_message(blocked) if blocked else None
 
     async def _dispatch_scope_violation(self, db: AsyncSession, printer_id: int, item: PrintQueueItem) -> str | None:
@@ -6628,13 +6637,15 @@ class PrintScheduler:
         spools allow it.
         """
         scope = await self._creator_filament_scope(db, item.created_by_id)
-        if scope.is_unrestricted:
-            return None
         status = printer_manager.get_status(printer_id)
         if status is None or not reports_no_ams(status.raw_data):
             return None
+        private_blocked = await blocked_private_tray_ids(db, item.created_by_id, printer_id, status)
+        if scope.is_unrestricted and not private_blocked:
+            return None
         loaded = self._build_loaded_filaments(status)
-        blocked_ids = scope.blocked_tray_ids(loaded)
+        blocked_ids = set() if scope.is_unrestricted else set(scope.blocked_tray_ids(loaded))
+        blocked_ids |= private_blocked
         if not blocked_ids:
             return None
         required = await self._get_filament_requirements(db, item)
@@ -7247,11 +7258,12 @@ class PrintScheduler:
                         )
                         # Same tray rule as the matcher below (#3522).
                         override_scope = await self._creator_filament_scope(db, item.created_by_id)
-                        blocked_trays = (
-                            None
-                            if override_scope.is_unrestricted
-                            else override_scope.blocked_tray_ids(self._build_loaded_filaments(status))
-                        )
+                        private_ov = await blocked_private_tray_ids(db, item.created_by_id, printer_id, status)
+                        if override_scope.is_unrestricted and not private_ov:
+                            blocked_trays = None
+                        else:
+                            blocked_trays = set() if override_scope.is_unrestricted else set(override_scope.blocked_tray_ids(self._build_loaded_filaments(status)))
+                            blocked_trays |= set(private_ov)
                         return self._build_override_direct_mapping(force_overrides, status, blocked_trays=blocked_trays)
                 except (json.JSONDecodeError, KeyError, TypeError) as e:
                     logger.warning("Queue item %s: Force-color fallback mapping failed: %s", item.id, e)
@@ -12084,10 +12096,15 @@ class PrintScheduler:
         """
         if item.skip_filament_check:
             scope = await self._creator_filament_scope(db, item.created_by_id)
-            if scope.is_unrestricted:
-                return []
             status = printer_manager.get_status(printer_id)
-            if status is None or not scope.blocked_tray_ids(self._build_loaded_filaments(status)):
+            if status is None:
+                return []
+            private_blocked = await blocked_private_tray_ids(db, item.created_by_id, printer_id, status)
+            if scope.is_unrestricted and not private_blocked:
+                return []
+            blocked_loaded = set() if scope.is_unrestricted else set(scope.blocked_tray_ids(self._build_loaded_filaments(status)))
+            blocked_loaded |= private_blocked
+            if not blocked_loaded:
                 return []
         key = self._unmatched_key(item, printer_id)
         if key in self._unmatched_memo:
