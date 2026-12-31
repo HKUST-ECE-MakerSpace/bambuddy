@@ -102,6 +102,10 @@
       .bb-priv-dot { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: middle; margin-right: 5px; border: 1px solid var(--border-color); }
       .bb-priv-badge { display: inline-block; font-size: 11px; padding: 2px 6px; border-radius: 999px; background: var(--bg-tertiary); color: var(--text-primary); }
       .bb-priv-badge.priv { background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-color); }
+      .bb-priv-inline-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 600;
+        line-height: 1.5; vertical-align: middle; border: 1px solid var(--border-color); background: var(--bg-tertiary); color: var(--text-primary); white-space: nowrap; }
+      .bb-priv-inline-badge.priv { border-color: #d97706; color: #fbbf24; }
+      .bb-priv-inline-badge.pending { border-color: var(--accent); color: var(--text-secondary); }
       .bb-priv-toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #111; color: #fff; border: 1px solid #444; border-radius: 8px; padding: 10px 16px; z-index: 10002; font-size: 13px; }
     `;
     document.head.appendChild(st);
@@ -291,7 +295,9 @@
   }
   async function reload() {
     privData = await api('/inventory/privacy');
+    lastPrivFetch = Date.now();
     renderRows();
+    decorate();
   }
   async function openModal() {
     const m = ensureModal();
@@ -327,15 +333,93 @@
     const before = scanBtn && info.toolbar.contains(scanBtn) ? scanBtn : info.addBtn;
     info.toolbar.insertBefore(btn, before);
   }
+  function norm(v) {
+    return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+  function badgeEl(s) {
+    const span = document.createElement('span');
+    span.dataset.bbPrivBadge = '1';
+    if (s.is_private) {
+      span.className = 'bb-priv-inline-badge priv';
+      span.textContent = 'Private · ' + (s.owner_username || ('#' + s.owner_user_id));
+      span.title = 'Private spool owned by ' + (s.owner_username || ('#' + s.owner_user_id));
+    } else {
+      span.className = 'bb-priv-inline-badge pending';
+      span.textContent = 'Private pending · ' + (s.pending_requester_username || ('#' + s.pending_requester_id));
+      span.title = 'Private ownership requested by ' + (s.pending_requester_username || ('#' + s.pending_requester_id));
+    }
+    return span;
+  }
+  function decorate() {
+    if (!privData || !Array.isArray(privData.spools)) return;
+    const byId = new Map();
+    const byLabel = new Map();
+    for (const s of privData.spools) {
+      if (!s.is_private && !s.pending_request_id) continue;
+      byId.set(String(s.id), s);
+      const combos = [
+        [s.brand, s.material, s.color_name].filter(Boolean).join(' '),
+        [s.material, s.color_name].filter(Boolean).join(' '),
+        [s.brand, s.material].filter(Boolean).join(' '),
+      ];
+      for (const c of combos) {
+        const k = norm(c);
+        if (k.length >= 4) byLabel.set(k, s);
+      }
+    }
+    if (!byId.size) return;
+    document.querySelectorAll('tr').forEach((row) => {
+      if (row.closest('#bb-priv-dialog') || row.querySelector('[data-bb-priv-badge]')) return;
+      for (const td of Array.from(row.children)) {
+        const txt = (td.textContent || '').trim();
+        const m = txt.match(/^#?(\d+)$/);
+        if (!m || !byId.has(m[1])) continue;
+        const s = byId.get(m[1]);
+        const label = Array.from(td.querySelectorAll('span')).find((el) => el.textContent.trim() === txt) || td;
+        label.insertAdjacentElement('afterend', badgeEl(s));
+        break;
+      }
+    });
+    document.querySelectorAll('span,div,p,li,td,label,strong').forEach((el) => {
+      if (el.closest('#bb-priv-dialog')) return;
+      if (el.querySelector('[data-bb-priv-badge]')) return;
+      if (el.closest('[data-bb-priv-badge]')) return;
+      if (el.children.length > 4) return;
+      const txt = norm(el.textContent);
+      if (!txt || txt.length > 80) return;
+      const s = byLabel.get(txt);
+      if (!s) return;
+      if (Array.from(el.children).some((ch) => norm(ch.textContent) === txt)) return;
+      el.appendChild(badgeEl(s));
+    });
+  }
+  let lastPrivFetch = 0;
+  async function refreshPrivacy() {
+    if (!token()) return;
+    if (Date.now() - lastPrivFetch < 15000) return;
+    lastPrivFetch = Date.now();
+    try {
+      const data = await api('/inventory/privacy');
+      if (data && Array.isArray(data.spools)) {
+        privData = data;
+        decorate();
+      }
+    } catch (e) { /* not signed in yet or temporary error */ }
+  }
+  function tick() {
+    syncButton();
+    decorate();
+    refreshPrivacy();
+  }
   function init() {
     ensureModal();
     syncButton();
     window.addEventListener('popstate', syncButton);
     const push = history.pushState;
-    history.pushState = function () { const r = push.apply(this, arguments); setTimeout(syncButton, 0); return r; };
+    history.pushState = function () { const r = push.apply(this, arguments); setTimeout(tick, 0); return r; };
     const replace = history.replaceState;
-    history.replaceState = function () { const r = replace.apply(this, arguments); setTimeout(syncButton, 0); return r; };
-    setInterval(syncButton, 500);
+    history.replaceState = function () { const r = replace.apply(this, arguments); setTimeout(tick, 0); return r; };
+    setInterval(tick, 800);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
