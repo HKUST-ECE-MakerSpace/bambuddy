@@ -232,6 +232,7 @@ async def list_privacy(
             {
                 "id": s.id,
                 "material": s.material,
+                "subtype": getattr(s, "subtype", None),
                 "brand": s.brand,
                 "color_name": s.color_name,
                 "rgba": s.rgba,
@@ -265,6 +266,52 @@ async def list_privacy(
             else []
         ),
     }
+
+
+@router.get("/privacy/badges")
+async def privacy_badges(db: AsyncSession = Depends(get_db, scope="function")):
+    """Public privacy badges (owner/requester names only), no auth required."""
+    await ensure_privacy_table(db)
+    owners = await _owner_map(db)
+    pending_rows = (
+        await db.execute(
+            text(
+                "SELECT id, spool_id, requester_user_id FROM spool_privacy_request "
+                "WHERE status = 'pending' ORDER BY id"
+            )
+        )
+    ).all()
+    pending_by_spool = {int(sid): (int(rid), int(req)) for rid, sid, req in pending_rows}
+    ids = set(owners.values()) | {req for _, req in pending_by_spool.values()}
+    name_by_id: dict[int, str] = {}
+    if ids:
+        for u in (await db.execute(select(User).where(User.id.in_(ids)))).scalars().all():
+            name_by_id[int(u.id)] = u.username
+    spools = (await db.execute(select(Spool).where(Spool.archived_at.is_(None)).order_by(Spool.id))).scalars().all()
+    out = []
+    for s in spools:
+        sid = int(s.id)
+        owner = owners.get(sid)
+        req = pending_by_spool.get(sid)
+        if owner is None and req is None:
+            continue
+        out.append(
+            {
+                "id": sid,
+                "material": s.material,
+                "subtype": getattr(s, "subtype", None),
+                "brand": s.brand,
+                "color_name": s.color_name,
+                "rgba": s.rgba,
+                "is_private": owner is not None,
+                "owner_user_id": owner,
+                "owner_username": name_by_id.get(owner) if owner is not None else None,
+                "pending_request_id": req[0] if req else None,
+                "pending_requester_id": req[1] if req else None,
+                "pending_requester_username": name_by_id.get(req[1]) if req else None,
+            }
+        )
+    return {"spools": out}
 
 
 @router.post("/spools/{spool_id}/privacy")

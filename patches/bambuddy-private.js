@@ -13,6 +13,7 @@
   const ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-lock w-4 h-4"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>';
   let modal = null;
   let privData = null;
+  let badgeData = null;
   let searchTerm = '';
 
   function token() {
@@ -102,10 +103,10 @@
       .bb-priv-dot { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: middle; margin-right: 5px; border: 1px solid var(--border-color); }
       .bb-priv-badge { display: inline-block; font-size: 11px; padding: 2px 6px; border-radius: 999px; background: var(--bg-tertiary); color: var(--text-primary); }
       .bb-priv-badge.priv { background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-color); }
-      .bb-priv-inline-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 600;
-        line-height: 1.5; vertical-align: middle; border: 1px solid var(--border-color); background: var(--bg-tertiary); color: var(--text-primary); white-space: nowrap; }
-      .bb-priv-inline-badge.priv { border-color: #d97706; color: #fbbf24; }
-      .bb-priv-inline-badge.pending { border-color: var(--accent); color: var(--text-secondary); }
+      .bb-priv-inline-badge { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 0 6px; height: 18px;
+        border-radius: 999px; font-size: 10px; font-weight: 600; line-height: 1; vertical-align: middle; white-space: nowrap; }
+      .bb-priv-inline-badge.priv { border: 1px solid rgba(251,191,36,.35); background: rgba(251,191,36,.12); color: #fbbf24; }
+      .bb-priv-inline-badge.pending { border: 1px solid var(--border-color); background: var(--bg-tertiary); color: var(--text-secondary); }
       .bb-priv-toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #111; color: #fff; border: 1px solid #444; border-radius: 8px; padding: 10px 16px; z-index: 10002; font-size: 13px; }
     `;
     document.head.appendChild(st);
@@ -295,6 +296,7 @@
   }
   async function reload() {
     privData = await api('/inventory/privacy');
+    badgeData = { spools: privData.spools || [] };
     lastPrivFetch = Date.now();
     renderRows();
     decorate();
@@ -327,7 +329,7 @@
     btn.removeAttribute('disabled');
     btn.removeAttribute('title');
     btn.setAttribute('title', 'Private filament settings and requests');
-    btn.innerHTML = ICON + 'Private Filaments';
+    btn.innerHTML = ICON + 'Private Spools';
     btn.addEventListener('click', openModal);
     const scanBtn = document.getElementById('bb-scan-toolbar-btn');
     const before = scanBtn && info.toolbar.contains(scanBtn) ? scanBtn : info.addBtn;
@@ -341,25 +343,34 @@
     span.dataset.bbPrivBadge = '1';
     if (s.is_private) {
       span.className = 'bb-priv-inline-badge priv';
-      span.textContent = 'Private · ' + (s.owner_username || ('#' + s.owner_user_id));
+      span.textContent = '🔒 ' + (s.owner_username || ('#' + s.owner_user_id));
       span.title = 'Private spool owned by ' + (s.owner_username || ('#' + s.owner_user_id));
     } else {
       span.className = 'bb-priv-inline-badge pending';
-      span.textContent = 'Private pending · ' + (s.pending_requester_username || ('#' + s.pending_requester_id));
+      span.textContent = '⏳ ' + (s.pending_requester_username || ('#' + s.pending_requester_id));
       span.title = 'Private ownership requested by ' + (s.pending_requester_username || ('#' + s.pending_requester_id));
     }
     return span;
   }
   function decorate() {
-    if (!privData || !Array.isArray(privData.spools)) return;
+    const src = badgeData || privData;
+    if (!src || !Array.isArray(src.spools)) return;
     const byId = new Map();
     const byLabel = new Map();
-    for (const s of privData.spools) {
+    for (const s of src.spools) {
       if (!s.is_private && !s.pending_request_id) continue;
       byId.set(String(s.id), s);
+      const base = [s.brand, s.material, s.subtype].filter(Boolean).join(' ');
+      const mat = [s.material, s.subtype].filter(Boolean).join(' ');
       const combos = [
+        [s.brand, s.material, s.subtype, s.color_name].filter(Boolean).join(' '),
+        [s.material, s.subtype, s.color_name].filter(Boolean).join(' '),
         [s.brand, s.material, s.color_name].filter(Boolean).join(' '),
         [s.material, s.color_name].filter(Boolean).join(' '),
+        base + (s.color_name ? ' (' + s.color_name + ')' : ''),
+        mat + (s.color_name ? ' (' + s.color_name + ')' : ''),
+        base,
+        mat,
         [s.brand, s.material].filter(Boolean).join(' '),
       ];
       for (const c of combos) {
@@ -395,16 +406,15 @@
   }
   let lastPrivFetch = 0;
   async function refreshPrivacy() {
-    if (!token()) return;
     if (Date.now() - lastPrivFetch < 15000) return;
     lastPrivFetch = Date.now();
     try {
-      const data = await api('/inventory/privacy');
+      const data = await api('/inventory/privacy/badges');
       if (data && Array.isArray(data.spools)) {
-        privData = data;
+        badgeData = data;
         decorate();
       }
-    } catch (e) { /* not signed in yet or temporary error */ }
+    } catch (e) { /* temporary error */ }
   }
   function tick() {
     syncButton();
