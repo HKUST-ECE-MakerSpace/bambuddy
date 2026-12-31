@@ -44,7 +44,7 @@
     for (const container of candidates) {
       if (!container.classList.contains('sm:flex-row')) continue;
       if (!container.querySelector('h1')) continue;
-      const buttons = Array.from(container.querySelectorAll('button')).filter((b) => b.id !== BTN_ID && b.id !== 'bb-scan-toolbar-btn');
+      const buttons = Array.from(container.querySelectorAll('button')).filter((b) => b.id !== BTN_ID);
       if (buttons.length < 4) continue;
       const addBtn = buttons[buttons.length - 1];
       const toolbar = addBtn.parentElement;
@@ -58,25 +58,43 @@
     const st = document.createElement('style');
     st.id = 'bb-priv-style';
     st.textContent = `
-      #bb-priv-overlay { position: fixed; inset: 0; z-index: 10001; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.6); padding: 16px; }
+      #bb-private-btn { white-space: nowrap; }
+      #bb-priv-overlay { position: fixed; inset: 0; z-index: 10000; display: none; align-items: center;
+        justify-content: center; background: rgba(0,0,0,.55); padding: 14px; }
       #bb-priv-overlay.open { display: flex; }
-      #bb-priv-dialog { width: min(900px, 100%); max-height: 90vh; overflow: auto; background: #1f1f1f; color: #e5e7eb; border: 1px solid #3a3a3a; border-radius: 12px; padding: 18px; font-family: inherit; }
-      #bb-priv-dialog h2 { margin: 0 0 6px; font-size: 18px; color: #fff; font-weight: 600; }
-      #bb-priv-dialog h3 { margin: 18px 0 8px; font-size: 15px; color: #fff; font-weight: 600; }
-      #bb-priv-dialog p { margin: 0 0 12px; font-size: 13px; color: #9ca3af; }
-      #bb-priv-dialog input[type=search], #bb-priv-dialog input[type=text] { width: 100%; box-sizing: border-box; margin-bottom: 12px; padding: 8px 10px; border-radius: 8px; border: 1px solid #3f3f46; background: #27272a; color: #fff; }
+      #bb-priv-dialog { width: min(900px, 100%); max-height: 94vh; max-height: calc(100dvh - 28px); overflow-y: auto;
+        -webkit-overflow-scrolling: touch; overscroll-behavior: contain; background: var(--bg-secondary);
+        color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 0.75rem;
+        padding: 16px; padding-bottom: max(16px, env(safe-area-inset-bottom));
+        font-family: inherit; font-size: 14px; line-height: 1.5; box-shadow: var(--card-shadow, 0 18px 48px rgba(0,0,0,.35)); }
+      #bb-priv-dialog h2 { margin: 0; font-size: 18px; font-weight: 700; color: var(--text-primary); }
+      #bb-priv-dialog h3 { margin: 16px 0 8px; font-size: 15px; font-weight: 700; color: var(--text-primary); }
+      #bb-priv-dialog p { margin: 0 0 12px; font-size: 13px; color: var(--text-secondary); }
+      #bb-priv-dialog .bb-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+      #bb-priv-dialog input[type=search], #bb-priv-dialog input[type=text], #bb-priv-dialog select {
+        width: 100%; box-sizing: border-box; padding: 8px 9px; border-radius: 0.5rem;
+        border: 1px solid var(--border-color); background: var(--bg-primary); color: var(--text-primary); font: inherit; }
+      #bb-priv-dialog input[type=search] { margin-bottom: 12px; }
+      #bb-priv-dialog select { width: auto; max-width: 190px; }
+      #bb-priv-dialog input:focus, #bb-priv-dialog select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+      #bb-priv-close { margin-left: auto; background: transparent; border: 0; color: var(--text-muted); font-size: 22px;
+        line-height: 1; cursor: pointer; padding: 2px 6px; }
+      #bb-priv-close:hover { color: var(--text-primary); }
       #bb-priv-dialog table { width: 100%; border-collapse: collapse; font-size: 13px; }
-      #bb-priv-dialog th, #bb-priv-dialog td { padding: 7px 8px; border-bottom: 1px solid #333; text-align: left; vertical-align: middle; }
-      #bb-priv-dialog th { color: #9ca3af; font-weight: 500; position: sticky; top: 0; background: #1f1f1f; }
-      #bb-priv-dialog select { background: #27272a; color: #fff; border: 1px solid #3f3f46; border-radius: 6px; padding: 5px 6px; max-width: 190px; }
-      #bb-priv-dialog button { cursor: pointer; border: 0; border-radius: 8px; padding: 7px 12px; font-size: 13px; }
-      .bb-priv-save { background: #00ae42; color: white; }
-      .bb-priv-req { background: #2563eb; color: white; }
-      .bb-priv-danger { background: #b91c1c; color: white; }
-      .bb-priv-close { background: #3f3f46; color: white; float: right; }
-      .bb-priv-dot { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: middle; margin-right: 5px; border: 1px solid #555; }
-      .bb-priv-badge { display: inline-block; font-size: 11px; padding: 2px 6px; border-radius: 999px; background: #3f3f46; color: #e5e7eb; }
-      .bb-priv-badge.priv { background: #78350f; color: #fde68a; }
+      #bb-priv-dialog th, #bb-priv-dialog td { padding: 7px 8px; border-bottom: 1px solid var(--border-color); text-align: left; vertical-align: middle; }
+      #bb-priv-dialog th { color: var(--text-secondary); font-weight: 500; position: sticky; top: 0; background: var(--bg-secondary); }
+      #bb-priv-dialog button.bb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+        border: 0; border-radius: 0.5rem; padding: 8px 16px; font: inherit; font-weight: 500; font-size: 14px;
+        background: var(--accent); color: #fff; cursor: pointer; transition: background-color .15s; }
+      #bb-priv-dialog button.bb-btn:hover { background: var(--accent-light); }
+      #bb-priv-dialog button.bb-btn.secondary { background: var(--bg-tertiary); color: var(--text-primary); }
+      #bb-priv-dialog button.bb-btn.secondary:hover { background: var(--text-tertiary); color: #fff; }
+      #bb-priv-dialog button.bb-btn.ghost { background: transparent; border: 1px solid var(--border-color); color: var(--text-secondary); }
+      #bb-priv-dialog button.bb-btn.ghost:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+      #bb-priv-dialog button.bb-btn:disabled { opacity: .5; cursor: not-allowed; }
+      .bb-priv-dot { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: middle; margin-right: 5px; border: 1px solid var(--border-color); }
+      .bb-priv-badge { display: inline-block; font-size: 11px; padding: 2px 6px; border-radius: 999px; background: var(--bg-tertiary); color: var(--text-primary); }
+      .bb-priv-badge.priv { background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-color); }
       .bb-priv-toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #111; color: #fff; border: 1px solid #444; border-radius: 8px; padding: 10px 16px; z-index: 10002; font-size: 13px; }
     `;
     document.head.appendChild(st);
@@ -95,9 +113,10 @@
     injectStyle();
     modal = document.createElement('div');
     modal.id = 'bb-priv-overlay';
-    modal.innerHTML = '<div id="bb-priv-dialog">' +
-      '<button class="bb-priv-close" id="bb-priv-close">Close</button>' +
+    modal.innerHTML = '<div id="bb-priv-dialog" role="dialog" aria-modal="true" aria-label="Private filaments">' +
+      '<div class="bb-row" style="margin-top:0; justify-content:space-between">' +
       '<h2>Private Filaments</h2>' +
+      '<button id="bb-priv-close" type="button" aria-label="Close">×</button></div>' +
       '<p>Private spools are visible to everyone but only the owner can print with them. Exco and admins can set privacy directly; members can request a private spool for approval.</p>' +
       '<input type="search" id="bb-priv-search" placeholder="Search material, brand, colour...">' +
       '<div id="bb-priv-body">Loading…</div></div>';
@@ -144,8 +163,8 @@
             return `<tr data-req="${r.id}"><td>#${r.id}</td><td>#${r.spool_id} ${esc(sp ? spoolLabel(sp) : '')}</td>` +
               `<td>${esc(r.requester_username || ('#' + r.requester_user_id))}</td><td>${esc(r.note || '')}</td>` +
               `<td>${esc(r.created_at || '')}</td><td>` +
-              `<button class="bb-priv-save bb-req-approve">Approve</button> ` +
-              `<button class="bb-priv-danger bb-req-deny">Reject</button></td></tr>`;
+              `<button class="bb-btn bb-req-approve">Approve</button> ` +
+              `<button class="bb-btn secondary bb-req-deny">Reject</button></td></tr>`;
           }).join('') + '</tbody></table>';
       }
     }
@@ -164,7 +183,7 @@
             <td>${statusBadge(s)}</td>
             <td><input type="checkbox" class="bb-priv-check"${s.is_private ? ' checked' : ''}></td>
             <td><select class="bb-priv-owner"${s.is_private ? '' : ' disabled'}>${userOpts(s.owner_user_id)}</select></td>
-            <td><button class="bb-priv-save">Save</button></td>
+            <td><button class="bb-priv-save bb-btn">Save</button></td>
           </tr>`;
         }).join('') + '</tbody></table>';
     } else {
@@ -172,11 +191,11 @@
         rows.map((s) => {
           const color = s.rgba ? '#' + String(s.rgba).slice(0, 6) : '#808080';
           let action = '';
-          if (s.is_private && s.owner_user_id === me) action = '<button class="bb-priv-danger bb-priv-public">Make Public</button>';
+          if (s.is_private && s.owner_user_id === me) action = '<button class="bb-priv-public bb-btn secondary">Make Public</button>';
           else if (s.is_private) action = '<span style="color:#6b7280">Owner only</span>';
           else if (s.pending_request_id && s.pending_requester_id === me) action = '<span style="color:#fbbf24">Pending approval</span>';
           else if (s.pending_request_id) action = '<span style="color:#6b7280">Requested by another member</span>';
-          else action = '<button class="bb-priv-req bb-priv-request">Request Private</button>';
+          else action = '<button class="bb-priv-request bb-btn">Request Private</button>';
           return `<tr data-id="${s.id}">
             <td>#${s.id} ${esc(spoolLabel(s))}</td>
             <td><span class="bb-priv-dot" style="background:${esc(color)}"></span>${esc(s.color_name || '')}</td>
@@ -281,18 +300,25 @@
     if (!isInventoryRoute()) { if (existing) existing.remove(); return; }
     const info = findToolbar();
     if (!info) return;
-    if (existing && existing.parentElement === info.toolbar && existing.nextElementSibling === info.addBtn) return;
+    if (existing && info.toolbar.contains(existing)) return;
     if (existing) existing.remove();
+    info.container.style.justifyContent = '';
+    info.container.style.flexWrap = '';
+    info.container.style.columnGap = '';
+    info.container.style.rowGap = '';
+    /* Clone the Add Spool button so font, padding, height and colour match. */
     const btn = info.addBtn.cloneNode(true);
     btn.id = BTN_ID;
     btn.type = 'button';
     btn.disabled = false;
     btn.removeAttribute('disabled');
+    btn.removeAttribute('title');
     btn.setAttribute('title', 'Private filament settings and requests');
     btn.innerHTML = ICON + 'Private Filaments';
-    btn.style.marginRight = '0.5rem';
     btn.addEventListener('click', openModal);
-    info.toolbar.insertBefore(btn, info.addBtn);
+    const scanBtn = document.getElementById('bb-scan-toolbar-btn');
+    const before = scanBtn && info.toolbar.contains(scanBtn) ? scanBtn : info.addBtn;
+    info.toolbar.insertBefore(btn, before);
   }
   function init() {
     ensureModal();
