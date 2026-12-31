@@ -391,6 +391,14 @@
         break;
       }
     });
+    document.querySelectorAll('span,div,p,strong').forEach((el) => {
+      if (el.closest('#bb-priv-dialog') || el.querySelector('[data-bb-priv-badge]') || el.closest('[data-bb-priv-badge]')) return;
+      const txt = (el.textContent || '').trim();
+      const m = txt.match(/^#(\d+)$/);
+      if (!m || !byId.has(m[1]) || el.children.length > 1 || el.dataset.bbPrivId) return;
+      el.dataset.bbPrivId = '1';
+      el.insertAdjacentElement('afterend', badgeEl(byId.get(m[1])));
+    });
     document.querySelectorAll('span,div,p,li,td,label,strong').forEach((el) => {
       if (el.closest('#bb-priv-dialog')) return;
       if (el.querySelector('[data-bb-priv-badge]')) return;
@@ -425,6 +433,7 @@
     ensureModal();
     syncButton();
     window.addEventListener('popstate', syncButton);
+    document.addEventListener('mouseover', () => { setTimeout(decorate, 60); setTimeout(decorate, 220); });
     const push = history.pushState;
     history.pushState = function () { const r = push.apply(this, arguments); setTimeout(tick, 0); return r; };
     const replace = history.replaceState;
