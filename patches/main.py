@@ -14206,6 +14206,8 @@ PUBLIC_API_ROUTES = {
     "/api/v1/camwall/printers",
     # Overlay branding: the route enforces overlay-scoped token authentication.
     "/api/v1/overlay-branding/logo",
+    # Local patch: public private-filament badges (owner/requester names only).
+    "/api/v1/inventory/privacy/badges",
 }
 
 # Route prefixes that are public (for routes with dynamic segments)
